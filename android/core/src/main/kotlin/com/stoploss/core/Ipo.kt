@@ -14,6 +14,8 @@ data class Ipo(
     val gmp: Double? = null, val pe: Double? = null, val industryPe: Double? = null,
     val revenueGrowth: Double? = null, val profitGrowth: Double? = null, val freshShare: Double? = null, val sme: Boolean = false,
     val symbol: String? = null,
+    val issuePrice: Double? = null, val listingPrice: Double? = null, val listingGain: Double? = null,
+    val source: String? = null,
 )
 
 data class Part(val name: String, val points: Int, val max: Int, val note: String)
@@ -134,6 +136,18 @@ fun IpoScore.holdFromDaily(daily: List<Candle>, live: Double?, issue: Double, da
     val closes = daily.map { it.close }.filter { it > 0 } + listOfNotNull(live?.takeIf { it > 0 })
     val high = (daily.map { it.high } + listOfNotNull(live)).maxOrNull() ?: 0.0
     return hold(closes, issue, high, daysListed)
+}
+
+/** Plain words for an IPO list error from [site]. */
+fun plainSiteError(site: String, raw: String?): String? {
+    val r = raw?.lowercase() ?: return null
+    return when {
+        "403" in r -> "$site turned the request away. Try Refresh in a minute."
+        "429" in r || "busy" in r -> "$site is busy. Try Refresh in a minute."
+        "unknownhost" in r || "unable to resolve" in r || "no address" in r || "network is unreachable" in r -> "No internet connection"
+        "timeout" in r || "timed out" in r -> "$site is slow to answer. Try Refresh."
+        else -> "$site didn't answer. Try Refresh."
+    }
 }
 
 /** Plain words for a price source error, for the status line. */

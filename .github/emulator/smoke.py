@@ -17,13 +17,29 @@ def note(m):
     log.flush()
 
 
-def nodes():
+def raw_nodes():
     adb("shell", "uiautomator", "dump", "/sdcard/ui.xml")
     x = adb("exec-out", "cat", "/sdcard/ui.xml")
     try:
         return list(ET.fromstring(x).iter("node"))
     except Exception:
         return []
+
+
+def nodes():
+    """The screen's elements. A slow emulator sometimes shows "isn't responding" for another app: wait it out."""
+    for _ in range(5):
+        ns = raw_nodes()
+        anr = any("isn't responding" in (n.get("text") or "") for n in ns)
+        if not anr:
+            return ns
+        for n in ns:
+            if (n.get("text") or "") == "Wait":
+                x, y = center(n)
+                adb("shell", "input", "tap", str(x), str(y))
+                note("dismissed an 'isn't responding' dialog")
+        time.sleep(3)
+    return raw_nodes()
 
 
 def label(n):
@@ -118,6 +134,9 @@ def add_stock(query, pick, buy=None, name=""):
 
 
 note("== launch")
+time.sleep(20)  # let the emulator settle after boot
+adb("shell", "input", "keyevent", "3")
+time.sleep(3)
 adb("shell", "monkey", "-p", "com.stoploss.app", "-c", "android.intent.category.LAUNCHER", "1")
 time.sleep(8)
 shot("01-home-empty")

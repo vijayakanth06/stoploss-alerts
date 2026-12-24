@@ -158,7 +158,7 @@ class Watcher : Service() {
 
     /** Tells you once about each new IPO that NSE lists as open or upcoming. The first run only learns the current list. */
     private fun newIpos(t: Long) {
-        val found = runCatching { Nse.currentIpos() + Nse.upcomingIpos() }.getOrNull() ?: return
+        val found = runCatching { com.stoploss.core.IpoFeed.load(Market.now(t).toLocalDate()) }.getOrNull()?.takeIf { it.source != null }?.open ?: return
         val seen = Store.kv["seenIpos"]?.split("\n")?.toSet()
         val fresh = found.distinctBy { it.name }.filter { seen != null && it.name !in seen }
         // One notification for all new IPOs found this morning.

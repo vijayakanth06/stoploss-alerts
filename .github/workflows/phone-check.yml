@@ -3,13 +3,14 @@ name: Phone check
 # and checks the live price and IPO sites with the app's own code. Results go to the "phone-check" release.
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/phone-check.yml', '.github/emulator/**']
+  workflow_run:                # after each new APK is published
+    workflows: ["Android APK"]
+    types: [completed]
 permissions:
   contents: write
 jobs:
   check:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

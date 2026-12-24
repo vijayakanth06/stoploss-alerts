@@ -100,7 +100,7 @@ fun today() = Market.now(System.currentTimeMillis() / 1000).toLocalDate().toStri
 
 class LiveIpos(
     val list: List<com.stoploss.core.Ipo>? = null, val error: String? = null, val loading: Boolean = false, val at: Long? = null,
-    val recent: List<com.stoploss.core.Ipo> = emptyList(), val partial: Boolean = false,
+    val recent: List<com.stoploss.core.Ipo> = emptyList(), val partial: Boolean = false, val source: String? = null,
 )
 
 @Composable
@@ -127,19 +127,12 @@ fun AppUi(act: MainActivity) {
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Updater.check(act) } }
 
         fun loadIpos() {
-            live = LiveIpos(live.list, null, true, live.at, live.recent)
+            live = LiveIpos(live.list, null, true, live.at, live.recent, false, live.source)
             scope.launch {
                 val r = withContext(Dispatchers.IO) {
-                    val now = runCatching { com.stoploss.core.Nse.currentIpos() }
-                    val soon = runCatching { com.stoploss.core.Nse.upcomingIpos() }
-                    val past = runCatching { com.stoploss.core.Nse.pastIpos() }
-                    val list = (now.getOrNull().orEmpty() + soon.getOrNull().orEmpty()).distinctBy { it.name }.map { IpoTimeline.filled(it) }
-                    val day = java.time.LocalDate.parse(today())
-                    val recent = past.getOrNull().orEmpty().filter { (IpoTimeline.daysListed(it, day) ?: 99) <= 30 }
-                        .sortedByDescending { it.listingDate }.distinctBy { it.name }.take(15)
-                    val err = (now.exceptionOrNull() ?: soon.exceptionOrNull())?.let { e -> plainError(e.message ?: e.javaClass.simpleName)?.replace("Price sites", "NSE") }
-                    if (now.isFailure && soon.isFailure) LiveIpos(live.list, err, false, live.at, recent.ifEmpty { live.recent })
-                    else LiveIpos(list, null, false, System.currentTimeMillis() / 1000, recent.ifEmpty { live.recent }, now.isFailure || soon.isFailure)
+                    val f = com.stoploss.core.IpoFeed.load(java.time.LocalDate.parse(today()))
+                    if (f.source == null) LiveIpos(live.list, f.error, false, live.at, f.recent.ifEmpty { live.recent }, false, live.source)
+                    else LiveIpos(f.open, null, false, System.currentTimeMillis() / 1000, f.recent.ifEmpty { live.recent }, f.partial, f.source)
                 }
                 live = r
             }
@@ -345,9 +338,9 @@ fun Home(
                 StatusRow(
                     color = if (live.loading) p.accent else if (live.error != null) p.down else if (at != null) p.up else p.mute,
                     text = when {
-                        live.loading -> "Loading from NSE"
+                        live.loading -> "Loading IPOs"
                         live.error != null -> "IPOs not loading"
-                        at != null -> "From NSE · updated ${clock(at)}"
+                        at != null -> "From ${live.source ?: "NSE"} · updated ${clock(at)}"
                         else -> "Not loaded yet"
                     },
                     detail = if (live.loading) null else live.error ?: if (live.partial) "Only part of NSE's list loaded" else null,
@@ -362,7 +355,7 @@ fun Home(
             }
             if (live.recent.isNotEmpty()) {
                 item { Text("Recently listed", color = p.mute, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 4.dp)) }
-                itemsIndexed(live.recent, key = { i, it -> "r$i${it.name}" }) { _, ipo -> IpoRow(ipo, ipo.symbol) { onLiveIpo(ipo) } }
+                itemsIndexed(live.recent, key = { i, it -> "r$i${it.name}" }) { _, ipo -> IpoRow(ipo, ipo.listingGain?.let { "listing ${pct(it)}" } ?: ipo.symbol) { onLiveIpo(ipo) } }
             }
             val mine = st.ipos.filter { live.list?.none { l -> l.name == it.second.name } ?: true }
             if (mine.isNotEmpty()) {
@@ -596,6 +589,9 @@ fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, re
         ipo.band?.let { "Price band" to it },
         if (upper != null && ipo.lot != null) "Min amount" to rupees(upper * ipo.lot!!) else null,
         ipo.overall?.let { "Subscribed" to "${fmt(it)}×" },
+        ipo.issuePrice?.let { "Issue price" to inr(it) },
+        ipo.listingPrice?.let { "Listed at" to inr(it) },
+        ipo.listingGain?.let { "Listing gain" to pct(it) },
         ipo.qib?.let { "QIB" to "${fmt(it)}×" },
         ipo.retail?.let { "Retail" to "${fmt(it)}×" },
         ipo.gmp?.let { "GMP" to "${fmt(it)}%" },
@@ -656,7 +652,7 @@ fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, re
                     OutlinedButton(onClick = edit, Modifier.weight(1f).height(48.dp)) { Text("Edit") }
                     OutlinedButton(onClick = remove, Modifier.weight(1f).height(48.dp)) { Text("Remove", color = p.down) }
                 }
-                Text("Not advice", color = p.mute, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp))
+                Text(listOfNotNull("Not advice", ipo.source?.let { "Data from $it" }).joinToString(" · "), color = p.mute, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp))
             }
         }
     }

@@ -217,6 +217,7 @@ class QaTest {
         assertEquals("Price sites are limiting requests. Trying again shortly.", plainError("Yahoo Finance: HTTP 429"))
         assertEquals("No internet connection", plainError("java.net.UnknownHostException: query1.finance.yahoo.com"))
         assertNull(plainError(null))
+        assertEquals("NSE turned the request away. Try Refresh in a minute.", plainSiteError("NSE", "NSE website: HTTP 403"))
     }
     @Test fun allotmentPagesAreHttps() {
         assertEquals(4, IpoTimeline.ALLOTMENT_PAGES.size)
@@ -228,5 +229,31 @@ class QaTest {
         assertEquals("TCS: up 10%", up.title); assertEquals("Now ₹1,100.00. Stop is ₹1,045.00", up.body)
         val hit = update(p, 1040.0).first { it.kind == Kind.STOP_HIT }
         assertEquals("TCS: stop hit", hit.title); assertEquals("Now ₹1,040.00, below your stop ₹1,045.00", hit.body)
+    }
+    // Trimmed copy of Groww's real reply, saved by the phone check on 24 Dec 2026.
+    private val growwSample = """{"ipoCompanyListingOrderMap": {"UPCOMING": [{"additionalTxt": "Bid starts on 28 Dec at 10 AM", "isSme": false, "searchId": "transline-technologies-ipo", "symbol": "TRANSLINE", "growwShortName": "Transline Technologies", "biddingStartDate": "2026-12-28", "dailyStartTime": "10:00:00", "listingDate": "2027-01-04", "minPrice": 252.0, "maxPrice": 265.0}], "LISTED": [{"additionalTxt": "Listed at 114.0 for 5.00% loss", "isSme": true, "searchId": "harit-industries-ipo", "symbol": "HARITIND", "growwShortName": "Harit Industries", "biddingStartDate": "2026-12-17", "dailyStartTime": "10:00:00", "listingDate": "2026-12-24", "minPrice": 114.0, "maxPrice": 120.0, "issuePrice": 120, "listingGains": -5.0, "listingPrice": 114.0}], "CLOSED": [{"additionalTxt": "Listing on 31 Dec at 10 AM", "isSme": false, "searchId": "ndr-invit-trust-ipo", "symbol": "NDRINVIT", "growwShortName": "NDR INVIT Trust", "biddingStartDate": "2026-12-18", "dailyStartTime": "10:00:00", "listingDate": "2026-12-31", "minPrice": 144.0, "maxPrice": 145.0}], "ACTIVE": [{"additionalTxt": "IPO closes today at 4:50 PM", "isSme": false, "searchId": "supreet-chemicals-ipo", "symbol": "SUPREET", "growwShortName": "Supreet Chemicals", "biddingStartDate": "2026-12-22", "biddingEndDate": "2026-12-24", "lastBidPlaceTime": "16:50:00", "allotmentDate": "2026-12-28", "totalSubscriptionRate": 5.06, "minPrice": 134.0, "maxPrice": 142.0, "preApplyOpen": false, "isin": "INE0LDS01021", "lotSize": 105, "minBidQuantity": 105, "tickSize": 1.0}]}}"""
+    @Test fun growwListParsed() {
+        val g = Groww.parse(growwSample)
+        val active = g.open.first { it.symbol == "SUPREET" }
+        assertEquals("₹134–142", active.band); assertEquals(105, active.lot); assertEquals(5.06, active.overall)
+        assertEquals("2026-12-24", active.closeDate); assertEquals("2026-12-28", active.allotmentDate)
+        val up = g.open.first { it.symbol == "TRANSLINE" }; assertEquals("2026-12-28", up.openDate); assertEquals("2027-01-04", up.listingDate)
+        val listed = g.listed.single(); assertEquals(120.0, listed.issuePrice); assertEquals(114.0, listed.listingPrice); assertEquals(-5.0, listed.listingGain); assertTrue(listed.sme)
+        assertEquals(Groww.NAME, listed.source)
+    }
+    @Test fun feedFallsBackToGrowwWhenNseBlocks() {
+        val blocked = Result.failure<List<Ipo>>(RateLimited("NSE website: HTTP 403"))
+        val f = IpoFeed.load(java.time.LocalDate.parse("2026-12-24"), { Triple(blocked, blocked, blocked) }, { Result.success(Groww.parse(growwSample)) })
+        assertEquals(Groww.NAME, f.source); assertNull(f.error)
+        assertTrue(f.open.any { it.symbol == "SUPREET" }); assertTrue(f.open.any { it.symbol == "NDRINVIT" })   // closed, lists 31 Dec
+        assertEquals(listOf("HARITIND"), f.recent.map { it.symbol })
+        val none = IpoFeed.load(java.time.LocalDate.parse("2026-12-24"), { Triple(blocked, blocked, blocked) }, { Result.failure(RateLimited("x 429")) })
+        assertNull(none.source); assertEquals("NSE turned the request away. Try Refresh in a minute.", none.error)
+    }
+    @Test fun feedPrefersNse() {
+        val nse = Result.success(listOf(Ipo("Official Co", closeDate = "2026-12-26")))
+        var askedGroww = false
+        val f = IpoFeed.load(java.time.LocalDate.parse("2026-12-24"), { Triple(nse, nse, nse) }, { askedGroww = true; Result.failure(Exception()) })
+        assertEquals("NSE", f.source); assertFalse(askedGroww); assertEquals("2026-12-28", f.open.single().allotmentDate)
     }
 }

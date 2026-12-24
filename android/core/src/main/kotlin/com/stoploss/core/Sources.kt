@@ -150,3 +150,53 @@ object GoogleFinance : Source {
     override fun fetch(symbol: String, exchange: String) =
         parse(symbol, httpGet("https://www.google.com/finance/quote/${enc(symbol)}:${if (exchange == "BSE") "BOM" else "NSE"}?hl=en", name = name))
 }
+
+/** Groww's public IPO list (unofficial). Used when NSE turns the app away; it also gives listing gains and allotment dates. */
+object Groww {
+    const val NAME = "Groww (unofficial)"
+    data class Lists(val open: List<Ipo>, val closed: List<Ipo>, val listed: List<Ipo>)
+
+    fun parse(json: String): Lists {
+        val m = JSONObject(json).optJSONObject("ipoCompanyListingOrderMap") ?: JSONObject()
+        fun list(key: String) = m.optJSONArray(key)?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.let(::ipo) } } ?: emptyList()
+        return Lists(list("ACTIVE") + list("UPCOMING"), list("CLOSED"), list("LISTED"))
+    }
+
+    private fun ipo(o: JSONObject): Ipo? {
+        val name = o.optString("growwShortName").ifBlank { o.optString("companyName") }.ifBlank { return null }
+        fun d(k: String) = if (o.has(k) && !o.isNull(k)) o.optDouble(k).takeIf { !it.isNaN() } else null
+        fun s(k: String) = o.optString(k).takeIf { it.isNotBlank() && it != "null" }
+        val lo = d("minPrice"); val hi = d("maxPrice")
+        val band = when { hi == null -> null; lo == null || lo == hi -> "₹${fmt(hi)}"; else -> "₹${fmt(lo)}–${fmt(hi)}" }
+        val lot = o.optInt("lotSize", 0).takeIf { it > 0 }
+            ?: o.optJSONArray("categories")?.optJSONObject(0)?.optInt("lotSize", 0)?.takeIf { it > 0 }
+        return Ipo(name = name, band = band, lot = lot, openDate = s("biddingStartDate"), closeDate = s("biddingEndDate"),
+            allotmentDate = s("allotmentDate"), listingDate = s("listingDate"), overall = d("totalSubscriptionRate"),
+            sme = o.optBoolean("isSme"), symbol = s("symbol"), issuePrice = d("issuePrice"), listingPrice = d("listingPrice"),
+            listingGain = d("listingGains"), source = NAME)
+    }
+
+    fun all(): Lists = parse(httpGet("https://groww.in/v1/api/stocks_primary_market_data/v2/ipo/all", mapOf("Accept" to "application/json"), NAME))
+}
+
+/** Open, upcoming and recently listed IPOs: NSE first, Groww when NSE doesn't answer. */
+object IpoFeed {
+    data class Feed(val open: List<Ipo>, val recent: List<Ipo>, val source: String?, val error: String?, val partial: Boolean)
+
+    fun load(today: java.time.LocalDate, nse: () -> Triple<Result<List<Ipo>>, Result<List<Ipo>>, Result<List<Ipo>>> = {
+        Triple(runCatching { Nse.currentIpos() }, runCatching { Nse.upcomingIpos() }, runCatching { Nse.pastIpos() })
+    }, groww: () -> Result<Groww.Lists> = { runCatching { Groww.all() } }): Feed {
+        val (now, soon, past) = nse()
+        val nseOk = now.isSuccess || soon.isSuccess
+        val g = if (!nseOk || past.isFailure) groww() else null
+        fun recent(l: List<Ipo>) = l.filter { (IpoTimeline.daysListed(it, today) ?: 99) <= 30 }.sortedByDescending { it.listingDate }.distinctBy { it.name }.take(15)
+        val gl = g?.getOrNull()
+        val open: List<Ipo>; val source: String?
+        if (nseOk) { open = now.getOrDefault(emptyList()) + soon.getOrDefault(emptyList()); source = "NSE" }
+        else if (gl != null) { open = gl.open + gl.closed.filter { (it.listingDate ?: "9999") >= today.toString() }; source = Groww.NAME }
+        else { open = emptyList(); source = null }
+        val rec = recent(past.getOrNull() ?: gl?.listed ?: emptyList())
+        val err = if (source == null) (now.exceptionOrNull() ?: g?.exceptionOrNull())?.let { plainSiteError("NSE", it.message ?: it.javaClass.simpleName) } else null
+        return Feed(open.distinctBy { it.name }.map { IpoTimeline.filled(it) }, rec, source, err, nseOk && (now.isFailure || soon.isFailure))
+    }
+}
