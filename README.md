@@ -5,8 +5,11 @@
 when asked). The phone checks prices itself during market hours and pops up an alert when
 a stop is hit. Open the app once, allow notifications, and tap **Allow** on the
 background card. On Xiaomi, Vivo, Oppo, Realme and OnePlus phones also set the app's
-battery setting to "No restrictions" and allow Autostart. Source in `android/`, built
-by GitHub Actions on every push.
+battery setting to "No restrictions" and allow Autostart. Later builds install from
+inside the app: tap "Check for update" at the bottom of the home screen. Source in
+`android/`, built by GitHub Actions on every push. The signing key is kept only as a
+locked file (`android/app/release.keystore.enc`), opened in the build with the
+`SIGNING_PASSWORD` Actions secret.
 
 The rest of this README covers the server version, which works without the phone app.
 

@@ -15,20 +15,25 @@ android {
         versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
     }
     signingConfigs {
-        // A fixed key kept in the repo so each new APK installs over the last one.
-        create("shared") {
-            storeFile = file("stoploss.keystore")
-            storePassword = "stoploss"
-            keyAlias = "stoploss"
-            keyPassword = "stoploss"
+        // The release key is never stored in plain form: GitHub Actions unlocks release.keystore.enc
+        // with the SIGNING_PASSWORD secret just before building. Local builds without it use the debug key.
+        create("release") {
+            val ks = file("release.keystore")
+            val pw = System.getenv("SIGNING_PASSWORD")
+            if (ks.exists() && !pw.isNullOrEmpty()) {
+                storeFile = ks
+                storePassword = pw
+                keyAlias = "stoploss"
+                keyPassword = pw
+            }
         }
     }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("shared")
+            val rel = signingConfigs.getByName("release")
+            signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
         }
-        debug { signingConfig = signingConfigs.getByName("shared") }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

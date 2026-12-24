@@ -12,9 +12,9 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Finds newer builds in the public download repo and installs them. */
+/** Finds newer builds in the repo's releases and installs them. */
 object Updater {
-    const val REPO = "vijayakanth06/stoploss-app"
+    const val REPO = "vijayakanth06/stoploss-alerts"
     private val NAME = Regex("^StopLoss-(\\d+)\\.apk$")
 
     fun current(ctx: Context): Int {
