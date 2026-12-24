@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trailing stop-loss alerts demo</title>
+<meta name="claude:search" content="A calm, phone-style demo of a trailing stop-loss alert app for Indian stocks and listed IPOs. You see a short watchlist, open a stock to see its price, its stop line and the distance to the stop, and press demo buttons to move the price and trigger an alert. Prices are made up. Looks like a clean payments or banking app with price alerts.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111214);--ink:light-dark(#1f1f1f,#e8e8ea);--mute:light-dark(#5f6368,#9aa0a6);--line:light-dark(#eceef1,#25272b);--soft:light-dark(#f3f5f8,#1b1d21);--blue:light-dark(#0b57d0,#8ab4f8);--green:light-dark(#137333,#81c995);--red:light-dark(#c5221f,#f28b82);--amber:light-dark(#b06000,#fdd663)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.app{max-width:460px;margin:0 auto;padding:12px 20px 120px}
+.num{font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;justify-content:space-between;min-height:56px}
+h1{font-size:22px;font-weight:500;margin:0}
+h2{font-size:14px;font-weight:500;color:var(--mute);margin:32px 0 6px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:999px}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.icon{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
+.icon:hover{background:var(--soft)}
+.icon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hero{padding:20px 0 8px}
+.hero .big{font-size:40px;font-weight:400;margin:0;letter-spacing:-.01em}
+.hero p{margin:0}
+.chip{display:inline-flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;color:var(--mute)}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--green)}
+.chip.warn i{background:var(--amber)}.chip.hit i{background:var(--red)}
+.list{margin-top:16px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;padding:12px 0;border-radius:0;min-height:68px}
+.row+.row{border-top:1px solid var(--line)}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:500;font-size:17px;background:var(--c);color:light-dark(#1f1f1f,#111)}
+.av.lg{width:52px;height:52px;font-size:20px}
+.nm{font-weight:500}.sub{font-size:14px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp{text-align:right}.rp div{font-weight:500}
+.up{color:var(--green)}.down{color:var(--red)}.warn{color:var(--amber)}.hit{color:var(--red)}
+.al{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:14px;align-items:start;padding:12px 0}
+.al+.al{border-top:1px solid var(--line)}
+.al .ic{width:36px;height:36px;border-radius:50%;background:var(--soft);display:grid;place-items:center}
+.al .ic svg{width:18px;height:18px;fill:none;stroke:var(--mute);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.al.alert .ic{background:light-dark(#fce8e6,#3c1f1e)}.al.alert .ic svg{stroke:var(--red)}
+.al b{font-weight:500;display:block}.al span,.al time{font-size:14px;color:var(--mute)}
+.empty{color:var(--mute);font-size:14px;padding:12px 0;margin:0}
+.dh{display:flex;gap:14px;align-items:center;margin-top:4px}
+.dh p{margin:0}
+.price{font-size:44px;font-weight:400;letter-spacing:-.01em;margin:24px 0 0;line-height:1.1}
+.chg{margin:4px 0 0;font-size:15px}
+.chart{display:block;width:100%;height:200px;margin:20px 0 8px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.trio div{background:var(--soft);border-radius:16px;padding:14px}
+.trio span{display:block;font-size:13px;color:var(--mute)}
+.trio b{font-size:18px;font-weight:500}
+.state{margin:16px 0 0;font-size:15px;display:flex;gap:10px;align-items:flex-start}
+.state i{flex:none;width:8px;height:8px;border-radius:50%;margin-top:8px;background:var(--green)}
+.state.warn i{background:var(--amber)}.state.hit i{background:var(--red)}
+.rule{font-size:14px;color:var(--mute);margin:8px 0 0}
+.pri{background:var(--blue);color:light-dark(#fff,#0b1d3a);font-weight:500;min-height:48px;padding:0 24px;margin-top:20px;width:100%}
+details{margin-top:28px;border-top:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;min-height:52px;font-size:14px;color:var(--mute)}
+summary::-webkit-details-marker{display:none}
+summary svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;transition:transform .2s}
+details[open] summary svg{transform:rotate(180deg)}
+.src{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:8px 0}
+.src b{font-weight:500;font-size:15px;display:block}.src span{font-size:13px;color:var(--mute)}
+.src button{font-size:14px;color:var(--blue);min-height:40px;padding:0 12px}
+.log{list-style:none;padding:0;margin:8px 0 0;font-size:13px;color:var(--mute);display:grid;gap:6px}
+.bar{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;display:flex;gap:4px;align-items:center;background:light-dark(#1f1f1f,#e8e8ea);color:light-dark(#fff,#111);border-radius:999px;padding:6px;max-width:calc(100vw - 24px);overflow-x:auto;box-shadow:0 4px 16px rgba(0,0,0,.18)}
+.bar span{font-size:12px;opacity:.7;padding:0 8px 0 10px;white-space:nowrap}
+.bar button{font-size:14px;min-height:40px;padding:0 14px;white-space:nowrap}
+.bar button:hover{background:rgba(127,127,127,.25)}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.32);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet{background:var(--bg);width:100%;max-width:460px;border-radius:28px 28px 0 0;padding:12px 20px 28px}
+.grab{width:32px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 16px}
+.sheet h3{font-size:20px;font-weight:500;margin:0 0 16px}
+form{display:grid;gap:14px}
+label{display:grid;gap:6px;font-size:13px;color:var(--mute)}
+input,select{font:inherit;font-size:16px;height:52px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:100%}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.note{font-size:12px;color:var(--mute);margin:24px 0 0}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:999px;padding:4px;margin-top:8px}
+.tabs button{min-height:40px;font-size:14px;font-weight:500;color:var(--mute)}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.acts{display:flex;gap:8px;margin-top:24px}
+.ghost{flex:1;min-height:48px;border:1px solid var(--line);font-weight:500;font-size:15px}
+.ghost.danger{color:var(--red)}
+.toast{position:fixed;left:50%;top:12px;transform:translate(-50%,-140%);width:min(440px,calc(100vw - 24px));background:var(--bg);border-radius:20px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:12px 16px;display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:center;transition:transform .35s cubic-bezier(.2,.8,.2,1);z-index:9}
+.toast.on{transform:translate(-50%,0)}
+.toast .ic{width:32px;height:32px;border-radius:50%;background:var(--red);display:grid;place-items:center}
+.toast .ic svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.toast small{display:block;font-size:12px;color:var(--mute)}.toast b{font-weight:500;display:block}.toast span{font-size:14px;color:var(--mute)}
+.snack{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:light-dark(#303134,#e8e8ea);color:light-dark(#fff,#111);border-radius:12px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;font-size:14px;z-index:8;width:min(420px,calc(100vw - 24px));justify-content:space-between}
+.snack button{color:light-dark(#a8c7fa,#0b57d0);font-weight:500;min-height:40px;padding:0 12px}
+.ins{margin-top:28px;border-top:1px solid var(--line);padding-top:20px}
+.ins h4{font-size:16px;font-weight:500;margin:0 0 14px}
+.score{display:grid;grid-template-columns:96px minmax(0,1fr);gap:18px;align-items:center}
+.ring{width:96px;height:96px}
+.score p{margin:0}.verdict{font-size:18px;font-weight:500}
+.risk{margin-top:18px}
+.risk .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0 4px}
+.risk .seg i{height:8px;border-radius:4px;background:var(--soft)}
+.risk .lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:18px}
+.facts div{background:var(--soft);border-radius:16px;padding:12px 14px}
+.facts span{display:block;font-size:13px;color:var(--mute)}.facts b{font-weight:500}
+.why{margin-top:8px;border-top:0}
+.fac{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:4px 12px;align-items:center;padding:6px 0;font-size:14px}
+.fac .tr{grid-column:1/-1;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
+.fac .tr i{display:block;height:100%;border-radius:3px;background:var(--blue)}
+.fac em{font-style:normal;text-align:right;color:var(--mute)}
+.fac small{grid-column:1/-1;color:var(--mute);font-size:13px}
+.pill{font-size:13px;font-weight:500;padding:2px 10px;border-radius:999px;background:var(--soft)}
+.disc{font-size:12px;color:var(--mute);margin:14px 0 0}
+</style>
+</head>
+<body>
+<div class="app">
+
+<section id="home">
+ <div class="top"><h1>Stop-loss alerts</h1><button class="icon" id="openAdd" aria-label="Add a stock"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+ <div class="tabs" role="tablist"><button role="tab" id="tStocks" aria-selected="true">My stocks</button><button role="tab" id="tIpos" aria-selected="false">IPOs</button></div>
+ <div id="paneStocks">
+  <div class="hero"><p class="big num" id="sum"></p><div class="chip" id="chip"><i></i><span></span></div></div>
+  <div class="list" id="list"></div>
+  <h2>Recent alerts</h2>
+  <div id="feed"></div>
+ </div>
+ <div id="paneIpos" hidden>
+  <div class="hero"><p class="big" id="isum"></p><div class="chip"><i></i><span>Scored by the app from public data</span></div></div>
+  <div class="list" id="ipolist"></div>
+ </div>
+ <p class="note">Demo with made-up prices and sample IPOs. Use the bar below to move prices.</p>
+</section>
+
+<section id="detail" hidden>
+ <div class="top"><button class="icon" id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button></div>
+ <div id="dbody"></div>
+ <details id="srcbox"><summary><span id="srcline"></span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></summary>
+  <div id="srcs"></div><ul class="log" id="log"></ul>
+ </details>
+</section>
+
+</div>
+
+<div class="bar" id="bar"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span><div><small>Stop-loss alerts · now</small><b id="toastT"></b><span id="toastB"></span></div></div>
+<div class="snack" id="snack" hidden><span id="snackT"></span><button id="undo">Undo</button></div>
+
+<div class="scrim" id="scrim" hidden>
+ <div class="sheet" role="dialog" aria-labelledby="sheetT">
+  <div class="grab"></div><h3 id="sheetT">Add a stock</h3>
+  <form id="add">
+   <label>NSE symbol or listed IPO<input id="sym" placeholder="SBIN" autocomplete="off" required></label>
+   <div class="two">
+    <label>Bought at (₹)<input id="buy" type="number" inputmode="decimal" min="1" step="0.05" required></label>
+    <label>Quantity<input id="qty" type="number" inputmode="numeric" min="1" step="1" placeholder="Optional"></label>
+   </div>
+   <div class="two">
+    <label>Stop-loss %<input id="pct" type="number" inputmode="decimal" min="0.5" max="50" step="0.5" value="5" required></label>
+    <label>Stop type<select id="mode"><option value="trail">Trailing</option><option value="fixed">Fixed</option></select></label>
+   </div>
+   <button class="pri" id="save">Start watching</button>
+  </form>
+ </div>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const inr=(n,d=2)=>'₹'+n.toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pc=n=>(n>=0?'+':'−')+Math.abs(n).toFixed(2)+'%';
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TONES=['#d3e3fd','#c4eed0','#fde293','#f6d6d4','#e9d7fd','#c2e7ff'];
+const tone=s=>TONES[[...s].reduce((a,c)=>a+c.charCodeAt(0),0)%TONES.length];
+const bell='<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg>';
+const SEED=[
+ {sym:'RELIANCE',name:'Reliance Industries',buy:1250,qty:20,pct:5,mode:'trail',drift:.004},
+ {sym:'INFY',name:'Infosys',buy:1600,qty:10,pct:4,mode:'trail',drift:.001},
+ {sym:'SBIN',name:'State Bank of India',buy:780,pct:6,mode:'trail',drift:.003},
+ {sym:'KAVERI',name:'Kaveri Solar (sample IPO)',buy:400,qty:35,pct:8,mode:'trail',drift:.002,ipo:{issue:400,listing:418,sub:48.2,days:12}}
+];
+// Sample upcoming and open IPOs. Factor scores are out of each factor's weight.
+const IPOS=[
+ {name:'Northwind Foods',status:'Open till 26 Dec',band:'₹268–282',lot:53,sub:{all:31.4,qib:58.2,nii:40.1,ret:12.6},gmp:18,pe:'28 vs industry 34',growth:'Revenue +24%, profit +31% a year',
+  f:[['Demand (subscription)',27,30,'Big funds bid 58 times their quota'],['Grey market premium',14,20,'About 18% above the price band, unofficial'],['Price vs peers',15,20,'Cheaper than listed rivals'],['Growth',16,20,'Steady growth for 3 years'],['Issue quality',7,10,'Most money goes to the company, not sellers']],risk:0},
+ {name:'Brightpath Logistics',status:'Opens 29 Dec',band:'₹510–536',lot:27,sub:null,gmp:4,pe:'61 vs industry 38',growth:'Revenue +9%, profit +3% a year',
+  f:[['Demand (subscription)',0,30,'Not open yet. Updates once bidding starts'],['Grey market premium',6,20,'About 4% above the price band, unofficial'],['Price vs peers',5,20,'Priced well above listed rivals'],['Growth',8,20,'Slow profit growth'],['Issue quality',3,10,'Mostly existing owners selling shares']],risk:2},
+ {name:'Meridian Health',status:'Closes today',band:'₹150–158',lot:94,sub:{all:6.8,qib:4.1,nii:9.5,ret:7.3},gmp:7,pe:'33 vs industry 36',growth:'Revenue +17%, profit +12% a year',
+  f:[['Demand (subscription)',15,30,'Moderate demand from big funds'],['Grey market premium',9,20,'About 7% above the price band, unofficial'],['Price vs peers',13,20,'In line with listed rivals'],['Growth',12,20,'Good revenue growth, thinner profits'],['Issue quality',6,10,'Half new money, half sellers']],risk:1}
+];
+const RISK=['Low','Moderate','High'],RCOL=['var(--green)','var(--amber)','var(--red)'];
+const verdictOf=sc=>sc>=70?'Looks strong':sc>=50?'Mixed signals':'Looks weak';
+const SRC=[{name:'Yahoo Finance',note:'No account needed'},{name:'NSE website',note:'Official prices, used as backup'},{name:'Google Finance',note:'No account needed'}];
+let list,feed,view='home',tab='stocks',sel=-1,ipoSel=-1,editIdx=-1,timer=null,clock,si,log,removed=null,toastT=null,snackT=null;
+const hms=t=>`${Math.floor(t/3600)}:${String(Math.floor(t%3600/60)).padStart(2,'0')}:${String(t%60).padStart(2,'0')}`;
+function rnd(s){return()=>(s=(s*16807)%2147483647)/2147483647}
+
+function mk(s,hist=true){
+ const o={...s,price:s.buy,high:s.buy,stop:+(s.buy*(1-s.pct/100)).toFixed(2),hit:false,warned:false,h:[]};
+ o.h.push({p:o.price,s:o.stop,hi:o.high});
+ if(hist){const r=rnd(s.buy*7+3);for(let i=0;i<45;i++)step(o,o.price*(1+(r()-.5+(s.drift||0)*12)*.02),true);for(let k=0;k<40&&(o.price-o.stop)/o.price<s.pct*.007;k++)step(o,o.price*1.006,true)}
+ o.open=o.h[Math.max(0,o.h.length-12)].p;o.at='10:30:00';o.from='Yahoo Finance';
+ return o;
+}
+function step(o,price,quiet){
+ if(o.hit)return;
+ o.price=+price.toFixed(2);
+ if(o.price>o.high)o.high=o.price;
+ if(o.mode==='trail'){const ns=+(o.high*(1-o.pct/100)).toFixed(2);if(ns>o.stop){if(!quiet&&ns-o.stop>=o.stop*.01)note('info',`${o.sym} stop moved up`,`New stop ${inr(ns)}`);o.stop=ns}}
+ const gap=(o.price-o.stop)/o.price*100;
+ if(o.price<=o.stop){if(quiet)o.price=+(o.stop*1.02).toFixed(2);else{o.hit=true;note('alert',`${o.sym} fell below your stop`,`${inr(o.price)}, stop was ${inr(o.stop)}`,true)}}
+ else if(gap<1&&!o.warned){o.warned=true;if(!quiet)note('info',`${o.sym} is close to your stop`,`${gap.toFixed(1)}% above ${inr(o.stop)}`)}
+ else if(gap>=2)o.warned=false;
+ o.h.push({p:o.price,s:o.stop,hi:o.high});if(o.h.length>80)o.h.shift();
+}
+function addLog(t){log.unshift(`${hms(clock)}  ${t}`);log=log.slice(0,4)}
+function nextSrc(){
+ for(let k=0;k<SRC.length;k++){const j=(si+k)%SRC.length;if(!SRC[j].down){if(k)addLog(`${SRC[si].name} didn't answer, used ${SRC[j].name}`);si=(j+1)%SRC.length;return j}}
+ addLog('No source answered. Stop kept as it was.');return -1;
+}
+function feedTick(o,price){
+ clock+=20;const j=nextSrc();if(j<0||o.hit)return;const src=SRC[j].name;
+ if(o.pend){const p=o.pend;o.pend=null;
+  if(p.src!==src&&Math.abs(price-p.p)/p.p<.01)addLog(`${src} confirmed ${o.sym} at ${inr(price)}`);
+  else addLog(`Ignored ${inr(p.p)} from ${p.src}. ${src} showed ${inr(price)}`);
+ } else if(Math.abs(price-o.price)/o.price>.05){o.pend={p:+price.toFixed(2),src};addLog(`${src} sent ${inr(price)} (${pc((price-o.price)/o.price*100)}). Waiting for a second source`);return}
+ o.at=hms(clock);o.from=src;step(o,price);
+}
+function note(kind,title,body,pop){
+ feed.unshift({kind,title,body,t:hms(clock).slice(0,-3)});feed=feed.slice(0,6);
+ if(pop){$('toastT').textContent=title;$('toastB').textContent=body;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),4500)}
+}
+const gapOf=o=>(o.price-o.stop)/o.price*100,chgOf=o=>(o.price-o.open)/o.open*100;
+const stateOf=o=>o.hit?'hit':gapOf(o)<1.5?'warn':'ok';
+const ring=(sc,col)=>{const c=2*Math.PI*40;return `<svg class="ring" viewBox="0 0 96 96" role="img" aria-label="Score ${sc} out of 100"><circle cx="48" cy="48" r="40" fill="none" stroke="var(--soft)" stroke-width="8"/><circle cx="48" cy="48" r="40" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(c*sc/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="55" text-anchor="middle" font-size="24" font-weight="500" fill="currentColor">${sc}</text></svg>`};
+const riskHtml=r=>`<div class="risk"><span class="sub">Risk</span><div class="seg">${[0,1,2].map(i=>`<i style="${i<=r?'background:'+RCOL[r]:''}"></i>`).join('')}</div><div class="lbl"><span>Low</span><span>Moderate</span><span>High</span></div></div>`;
+const facHtml=f=>f.map(([n,v,w,why])=>`<div class="fac"><span>${n}</span><em class="num">${v}/${w}</em><span class="tr"><i style="width:${v/w*100}%"></i></span><small>${why}</small></div>`).join('');
+// Hold score for a listed IPO you own: price vs issue, trend, distance from high, steadiness
+function holdOf(o){
+ const ps=o.h.map(x=>x.p),avg=ps.slice(-20).reduce((a,b)=>a+b,0)/Math.min(20,ps.length);
+ const rets=ps.slice(1).map((p,i)=>p/ps[i]-1),vol=Math.sqrt(rets.reduce((a,r)=>a+r*r,0)/rets.length)*100;
+ const vsIssue=(o.price-o.ipo.issue)/o.ipo.issue*100,trend=(o.price-avg)/avg*100,offHigh=(o.high-o.price)/o.high*100;
+ const f=[
+  ['Price vs issue price',Math.round(Math.max(0,Math.min(30,15+vsIssue))),30,`${pc(vsIssue)} from the ${inr(o.ipo.issue,0)} issue price`],
+  ['Recent trend',Math.round(Math.max(0,Math.min(30,15+trend*5))),30,trend>=0?'Above its 20-check average':'Below its 20-check average'],
+  ['Near its high',Math.round(Math.max(0,20-offHigh*2)),20,`${offHigh.toFixed(1)}% below the highest price since listing`],
+  ['Steadiness',Math.round(Math.max(0,20-vol*10)),20,vol<1?'Calm price moves':'Large daily swings']];
+ const sc=f.reduce((a,x)=>a+x[1],0);
+ return {sc,f,risk:vol>1.6||o.ipo.days<30&&vol>1?2:vol>.8||o.ipo.days<30?1:0};
+}
+
+function drawHome(){
+ $('tStocks').setAttribute('aria-selected',tab==='stocks');$('tIpos').setAttribute('aria-selected',tab==='ipos');
+ $('paneStocks').hidden=tab!=='stocks';$('paneIpos').hidden=tab!=='ipos';$('openAdd').hidden=tab!=='stocks';
+ const hits=list.filter(o=>o.hit).length,near=list.filter(o=>stateOf(o)==='warn').length;
+ $('sum').textContent=`${list.length} stock${list.length===1?'':'s'}`;
+ const c=$('chip');c.className='chip'+(hits?' hit':near?' warn':'');
+ c.querySelector('span').textContent=!list.length?'Add a stock to start':hits?`${hits} stop hit`:near?`${near} close to its stop`:'All above their stops';
+ $('list').innerHTML=list.length?list.map((o,i)=>{const s=stateOf(o),ch=chgOf(o);
+  const right=s==='hit'?'<span class="hit">Stop hit</span>':s==='warn'?`<span class="warn">${gapOf(o).toFixed(1)}% to stop</span>`:`<span class="${ch>=0?'up':'down'}">${pc(ch)}</span>`;
+  return `<button class="row" data-i="${i}"><span class="av" style="--c:${tone(o.sym)}">${esc(o.sym[0])}</span>
+  <span><div class="nm">${esc(o.name)}</div><div class="sub">${esc(o.sym)}${o.ipo?' · IPO':''} · stop ${inr(o.stop,0)}</div></span>
+  <span class="rp num"><div>${inr(o.price)}</div><div class="sub">${right}</div></span></button>`}).join(''):'<p class="empty">No stocks yet. Tap + to add one.</p>';
+ $('feed').innerHTML=feed.length?feed.slice(0,3).map(n=>`<div class="al ${n.kind}"><span class="ic">${bell}</span><span><b>${esc(n.title)}</b><span>${esc(n.body)}</span></span><time>${n.t}</time></div>`).join(''):'<p class="empty">No alerts yet</p>';
+ $('isum').textContent=`${IPOS.length} IPOs open or coming`;
+ $('ipolist').innerHTML=IPOS.map((p,i)=>{const sc=p.f.reduce((a,x)=>a+x[1],0);
+  return `<button class="row" data-p="${i}"><span class="av" style="--c:${tone(p.name)}">${p.name[0]}</span>
+  <span><div class="nm">${p.name}</div><div class="sub">${p.status} · ${p.band}</div></span>
+  <span class="rp"><div class="num">${sc}<span class="sub">/100</span></div><div class="sub" style="color:${RCOL[p.risk]}">${RISK[p.risk]} risk</div></span></button>`}).join('');
+}
+function drawDetail(){
+ const o=list[sel],s=stateOf(o),ch=chgOf(o),g=gapOf(o),pl=(o.price-o.buy)/o.buy*100;
+ const msg=s==='hit'?`The price fell below your stop and you were alerted.`:s==='warn'?`Close to your stop. You'll be alerted if it falls to ${inr(o.stop)}.`:`You'll be alerted if it falls to ${inr(o.stop)}.`;
+ const atStop=o.qty?(o.stop-o.buy)*o.qty:null;
+ let ins='';
+ if(o.ipo){const hd=holdOf(o),col=hd.sc>=70?'var(--green)':hd.sc>=50?'var(--amber)':'var(--red)';
+  ins=`<div class="ins"><h4>IPO insight</h4><div class="score">${ring(hd.sc,col)}<div><p class="sub">Hold score</p><p class="verdict">${hd.sc>=70?'Holding up well':hd.sc>=50?'Mixed signals':'Losing strength'}</p><p class="sub">Listed ${o.ipo.days} days ago</p></div></div>
+  ${riskHtml(hd.risk)}
+  <div class="facts num"><div><span>Issue price</span><b>${inr(o.ipo.issue,0)}</b></div><div><span>Listing price</span><b>${inr(o.ipo.listing,0)}</b></div><div><span>Since issue</span><b class="${o.price>=o.ipo.issue?'up':'down'}">${pc((o.price-o.ipo.issue)/o.ipo.issue*100)}</b></div><div><span>Was subscribed</span><b>${o.ipo.sub}×</b></div></div>
+  <details class="why"><summary><span>Why this score</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></summary>${facHtml(hd.f)}</details>
+  <p class="disc">The app's own score from price data. Not advice.</p></div>`}
+ $('dbody').innerHTML=`<div class="dh"><span class="av lg" style="--c:${tone(o.sym)}">${esc(o.sym[0])}</span><div><p class="nm">${esc(o.name)}</p><p class="sub">${esc(o.sym)} · NSE${o.ipo?' · listed IPO':''}</p></div></div>
+ <p class="price num">${inr(o.price)}</p>
+ <p class="chg num ${ch>=0?'up':'down'}">${ch>=0?'+':'−'}${inr(Math.abs(o.price-o.open))} (${Math.abs(ch).toFixed(2)}%) today</p>
+ <svg class="chart" id="chart" role="img" aria-label="Price and stop line"></svg>
+ <div class="trio num"><div><span>Stop</span><b style="color:var(--blue)">${inr(o.stop,0)}</b></div><div><span>To stop</span><b class="${s==='ok'?'':s}">${s==='hit'?'—':g.toFixed(1)+'%'}</b></div><div><span>Highest</span><b>${inr(o.high,0)}</b></div></div>
+ <p class="state ${s}"><i></i><span>${msg}</span></p>
+ <p class="rule num">${o.mode==='trail'?'Trailing':'Fixed'} ${o.pct}% stop · bought at ${inr(o.buy,0)} · <span class="${pl>=0?'up':'down'}">${pc(pl)}</span>${atStop!==null?` · at the stop you ${atStop>=0?'keep':'lose'} <b class="${atStop>=0?'up':'down'}">${inr(Math.abs(atStop),0)}</b>`:''}</p>
+ ${o.hit?'<button class="pri" id="rearm">Watch again from here</button>':''}
+ <div class="acts"><button class="ghost" id="edit">Edit</button><button class="ghost danger" id="remove">Remove</button></div>
+ ${ins}`;
+ $('srcbox').hidden=false;
+ $('srcline').textContent=`Updated ${o.at} · ${o.from}`;
+ $('srcs').innerHTML=SRC.map((x,j)=>`<div class="src"><div><b>${x.name}</b><span>${x.down?"Not answering, skipped":j===si?'Asked next':x.note}</span></div><button data-s="${j}">${x.down?'Bring back':'Make it fail'}</button></div>`).join('');
+ $('log').innerHTML=(log.length?log:['One source is asked every 20 seconds, in turn.']).map(l=>`<li>${esc(l)}</li>`).join('');
+ drawChart();
+}
+function drawIpo(){
+ const p=IPOS[ipoSel],sc=p.f.reduce((a,x)=>a+x[1],0),col=sc>=70?'var(--green)':sc>=50?'var(--amber)':'var(--red)';
+ const lo=+p.band.split('–')[1].replace(/\D/g,'');
+ $('dbody').innerHTML=`<div class="dh"><span class="av lg" style="--c:${tone(p.name)}">${p.name[0]}</span><div><p class="nm">${p.name}</p><p class="sub">Sample IPO · ${p.status}</p></div></div>
+ <div class="ins" style="border:0;padding-top:8px"><div class="score">${ring(sc,col)}<div><p class="sub">App score</p><p class="verdict">${verdictOf(sc)}</p><p class="sub">${sc>=70?'Strong demand at a fair price':sc>=50?'Some good signs, some weak ones':'Weak demand or a high price'}</p></div></div>
+ ${riskHtml(p.risk)}
+ <div class="facts num"><div><span>Price band</span><b>${p.band}</b></div><div><span>Minimum to apply</span><b>${inr(lo*p.lot,0)}</b></div>
+ <div><span>Subscribed</span><b>${p.sub?p.sub.all+'×':'Not open yet'}</b></div><div><span>Grey market premium</span><b>${p.gmp}%</b></div>
+ ${p.sub?`<div><span>Big funds (QIB)</span><b>${p.sub.qib}×</b></div><div><span>Retail</span><b>${p.sub.ret}×</b></div>`:''}
+ <div><span>P/E</span><b>${p.pe}</b></div><div><span>Growth</span><b style="font-size:14px">${p.growth}</b></div></div>
+ <details class="why" open><summary><span>Why this score</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></summary>${facHtml(p.f)}</details>
+ <button class="pri" id="track">Track it after listing</button>
+ <p class="disc">The app's own score from public data. The grey market premium is unofficial. Not advice.</p></div>`;
+ $('srcbox').hidden=true;
+}
+function drawChart(){
+ const svg=$('chart');if(!svg||sel<0||view!=='detail')return;const o=list[sel],W=svg.clientWidth||400,H=200,pad=6,R=60;
+ const all=o.h.flatMap(x=>[x.p,x.s]),mn=Math.min(...all),mx=Math.max(...all),n=o.h.length;
+ const X=i=>pad+i/(n-1)*(W-pad-R),Y=v=>pad+(1-(v-mn)/((mx-mn)||1))*(H-pad*2);
+ const path=k=>o.h.map((x,i)=>(i?'L':'M')+X(i).toFixed(1)+','+Y(x[k]).toFixed(1)).join('');
+ const lp=Y(o.price),ls=Y(o.stop),dy=Math.abs(lp-ls)<16?(lp<ls?-8:8):0;
+ const col=o.hit?'var(--red)':chgOf(o)>=0?'var(--green)':'var(--red)';
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
+ svg.innerHTML=`<path d="${path('s')}" fill="none" stroke="var(--blue)" stroke-width="1.5" stroke-dasharray="5 4"/>
+ <path d="${path('p')}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/>
+ <circle cx="${X(n-1)}" cy="${lp}" r="4" fill="${col}"/>
+ <text x="${W-R+10}" y="${(ls+4-dy).toFixed(1)}" font-size="12" fill="var(--blue)">Stop</text>`;
+}
+function drawBar(){
+ $('bar').hidden=view==='ipo';
+ $('bar').innerHTML=view==='home'?'<span>Demo</span><button id="play">'+(timer?'Pause':'Play market')+'</button><button id="reset">Reset</button>'
+  :'<span>Demo</span><button id="dn">−3%</button><button id="up">+3%</button><button id="bad">Bad price</button><button id="play">'+(timer?'Pause':'Play')+'</button>';
+}
+function draw(){$('home').hidden=view!=='home';$('detail').hidden=view==='home';view==='home'?drawHome():view==='detail'?drawDetail():drawIpo();drawBar()}
+function reset(){list=SEED.map(s=>mk(s));feed=[];clock=10*3600+30*60;si=0;log=[];SRC.forEach(x=>x.down=false);view='home';sel=-1;draw()}
+function snack(t){$('snackT').textContent=t;$('snack').hidden=false;clearTimeout(snackT);snackT=setTimeout(()=>{$('snack').hidden=true;removed=null},5000)}
+
+$('tStocks').addEventListener('click',()=>{tab='stocks';draw()});
+$('tIpos').addEventListener('click',()=>{tab='ipos';draw()});
+$('list').addEventListener('click',e=>{const b=e.target.closest('.row');if(b){sel=+b.dataset.i;view='detail';draw();scrollTo(0,0)}});
+$('ipolist').addEventListener('click',e=>{const b=e.target.closest('.row');if(b){ipoSel=+b.dataset.p;view='ipo';draw();scrollTo(0,0)}});
+$('back').addEventListener('click',()=>{view='home';sel=-1;draw()});
+$('dbody').addEventListener('click',e=>{
+ const id=e.target.closest('button')?.id;
+ if(id==='rearm'){const o=list[sel],k=mk({...o,buy:o.price},false);k.h=[...o.h.slice(-30),...k.h];k.at=o.at;k.from=o.from;list[sel]=k;draw()}
+ if(id==='edit')openSheet(sel);
+ if(id==='remove'){removed={o:list[sel],i:sel};list.splice(sel,1);view='home';sel=-1;draw();snack(`Removed ${removed.o.sym}. Alerts stopped.`)}
+ if(id==='track'){const p=IPOS[ipoSel];snack(`You'll get a note when ${p.name} lists`)}
+});
+$('undo').addEventListener('click',()=>{if(removed){list.splice(removed.i,0,removed.o);removed=null;$('snack').hidden=true;draw()}});
+$('srcs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const x=SRC[+b.dataset.s];x.down=!x.down;addLog(`${x.name} ${x.down?'stopped answering':'is back'}`);draw()});
+$('bar').addEventListener('click',e=>{
+ const id=e.target.closest('button')?.id,o=list[sel];
+ if(id==='dn')feedTick(o,o.price*.97);
+ if(id==='up')feedTick(o,o.price*1.03);
+ if(id==='bad'&&!o.hit)feedTick(o,o.price*.88);
+ if(id==='reset'){if(timer){clearInterval(timer);timer=null}reset();return}
+ if(id==='play'){
+  if(timer){clearInterval(timer);timer=null}
+  else timer=setInterval(()=>{list.forEach((x,i)=>i===sel?feedTick(x,x.price*(1+(Math.random()-.48)*.025)):step(x,x.price*(1+(Math.random()-.48)*.012),false));if(sel<0)clock+=20;draw()},1000);
+ }
+ draw();
+});
+function openSheet(i){
+ if(i===false){$('scrim').hidden=true;return}
+ editIdx=i;const o=i>=0?list[i]:null;
+ $('sheetT').textContent=o?`Edit ${o.sym}`:'Add a stock';$('save').textContent=o?'Save changes':'Start watching';
+ $('sym').value=o?o.sym:'';$('sym').disabled=!!o;$('buy').value=o?o.buy:'';$('qty').value=o&&o.qty?o.qty:'';$('pct').value=o?o.pct:5;$('mode').value=o?o.mode:'trail';
+ $('scrim').hidden=false;setTimeout(()=>(o?$('pct'):$('sym')).focus(),50);
+}
+$('openAdd').addEventListener('click',()=>openSheet(-1));
+$('scrim').addEventListener('click',e=>{if(e.target.id==='scrim')openSheet(false)});
+addEventListener('keydown',e=>{if(e.key==='Escape')openSheet(false)});
+$('add').addEventListener('submit',e=>{
+ e.preventDefault();const buy=+$('buy').value,pct=+$('pct').value,qty=+$('qty').value||0,mode=$('mode').value;
+ if(!(buy>0)||!(pct>0))return;
+ if(editIdx>=0){
+  const o=list[editIdx];Object.assign(o,{buy,pct,qty,mode});
+  // a new rule recalculates from the highest price seen; a trailing stop still never moves down unless you change the rule
+  const base=mode==='trail'?o.high:buy;o.stop=+(base*(1-pct/100)).toFixed(2);o.hit=o.price<=o.stop?o.hit:false;o.warned=false;
+  o.h.push({p:o.price,s:o.stop,hi:o.high});
+ } else {
+  const sym=$('sym').value.trim().toUpperCase().replace(/[^A-Z0-9&-]/g,'');if(!sym)return;
+  list.push(mk({sym,name:sym,buy,pct,qty,mode,drift:.002}));
+ }
+ $('add').reset();openSheet(false);draw();
+});
+const ro=new ResizeObserver(drawChart);
+reset();ro.observe($('detail'));
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>

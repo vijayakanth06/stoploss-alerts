@@ -1,0 +1,18 @@
+# Optional: run the app in the background on Linux with systemd.
+# 1. Edit User and WorkingDirectory below.
+# 2. sudo cp stoploss.service /etc/systemd/system/
+# 3. sudo systemctl enable --now stoploss
+# 4. journalctl -u stoploss -f      (to see the log and your token)
+[Unit]
+Description=Stop-loss alerts
+After=network-online.target
+
+[Service]
+User=YOUR_USER
+WorkingDirectory=/home/YOUR_USER/trade-alert-app
+ExecStart=/usr/bin/python3 -m stoploss
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

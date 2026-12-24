@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stop-loss alerts</title>
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111214);--ink:light-dark(#1f1f1f,#e8e8ea);--mute:light-dark(#5f6368,#9aa0a6);--line:light-dark(#eceef1,#25272b);--soft:light-dark(#f3f5f8,#1b1d21);--blue:light-dark(#0b57d0,#8ab4f8);--green:light-dark(#137333,#81c995);--red:light-dark(#c5221f,#f28b82);--amber:light-dark(#b06000,#fdd663)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Roboto,system-ui,-apple-system,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+.app{max-width:460px;margin:0 auto;padding:12px 20px 48px}
+.num{font-variant-numeric:tabular-nums}
+.top{display:flex;align-items:center;justify-content:space-between;min-height:56px;gap:8px}
+h1{font-size:22px;font-weight:500;margin:0}
+h2{font-size:14px;font-weight:500;color:var(--mute);margin:32px 0 6px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:999px}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.icon{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}
+.icon:hover{background:var(--soft)}
+.icon svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--soft);border-radius:999px;padding:4px;margin-top:8px}
+.tabs button{min-height:40px;font-size:14px;font-weight:500;color:var(--mute)}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.hero{padding:20px 0 8px}
+.hero .big{font-size:40px;font-weight:400;margin:0}
+.chip{display:inline-flex;align-items:center;gap:8px;margin-top:10px;font-size:14px;color:var(--mute)}
+.chip i,.dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:none}
+.chip.warn i{background:var(--amber)}.chip.hit i{background:var(--red)}
+.list{margin-top:12px}
+.row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:14px;align-items:center;width:100%;text-align:left;padding:12px 0;border-radius:0;min-height:68px}
+.row+.row{border-top:1px solid var(--line)}
+.av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:500;font-size:17px;background:var(--c);color:#1f1f1f}
+.av.lg{width:52px;height:52px;font-size:20px}
+.nm{font-weight:500}.sub{font-size:14px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rp{text-align:right}.rp div{font-weight:500}
+.up{color:var(--green)}.down{color:var(--red)}.warn{color:var(--amber)}.hit{color:var(--red)}
+.al{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:14px;align-items:start;padding:12px 0}
+.al+.al{border-top:1px solid var(--line)}
+.al .ic{width:36px;height:36px;border-radius:50%;background:var(--soft);display:grid;place-items:center}
+.al .ic svg{width:18px;height:18px;fill:none;stroke:var(--mute);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.al.stop_hit .ic{background:light-dark(#fce8e6,#3c1f1e)}.al.stop_hit .ic svg{stroke:var(--red)}
+.al b{font-weight:500;display:block}.al span,.al time{font-size:14px;color:var(--mute)}
+.empty{color:var(--mute);font-size:14px;padding:12px 0;margin:0}
+.foot{margin-top:32px;font-size:13px;color:var(--mute);display:grid;gap:6px}
+.foot div{display:flex;gap:8px;align-items:center}
+.link{color:var(--blue);font-weight:500;font-size:14px;padding:6px 0;border-radius:4px}
+.dh{display:flex;gap:14px;align-items:center;margin-top:4px}.dh p{margin:0}
+.price{font-size:44px;font-weight:400;margin:24px 0 0;line-height:1.1}
+.chg{margin:4px 0 0;font-size:15px}
+.chart{display:block;width:100%;height:180px;margin:20px 0 8px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.trio div,.facts div{background:var(--soft);border-radius:16px;padding:14px}
+.trio span,.facts span{display:block;font-size:13px;color:var(--mute)}
+.trio b{font-size:18px;font-weight:500}.facts b{font-weight:500}
+.state{margin:16px 0 0;font-size:15px;display:flex;gap:10px;align-items:flex-start}
+.state i{flex:none;width:8px;height:8px;border-radius:50%;margin-top:8px;background:var(--green)}
+.state.warn i{background:var(--amber)}.state.hit i{background:var(--red)}
+.rule{font-size:14px;color:var(--mute);margin:8px 0 0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.tags span{font-size:13px;background:var(--soft);border-radius:999px;padding:4px 10px;color:var(--mute)}
+.pri{background:var(--blue);color:light-dark(#fff,#0b1d3a);font-weight:500;min-height:48px;padding:0 24px;margin-top:20px;width:100%}
+.pri:disabled{opacity:.5}
+.acts{display:flex;gap:8px;margin-top:24px}
+.ghost{flex:1;min-height:48px;border:1px solid var(--line);font-weight:500;font-size:15px}
+.ghost.danger{color:var(--red)}
+details{margin-top:20px;border-top:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;min-height:52px;font-size:14px;color:var(--mute)}
+summary::-webkit-details-marker{display:none}
+summary svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;transition:transform .2s}
+details[open]>summary svg{transform:rotate(180deg)}
+.src{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}
+.src span:last-child{color:var(--mute)}
+.log{list-style:none;padding:0;margin:8px 0 12px;font-size:13px;color:var(--mute);display:grid;gap:6px}
+.ins{margin-top:28px;border-top:1px solid var(--line);padding-top:20px}
+.ins h4{font-size:16px;font-weight:500;margin:0 0 14px}
+.score{display:grid;grid-template-columns:96px minmax(0,1fr);gap:18px;align-items:center}
+.ring{width:96px;height:96px}.score p{margin:0}.verdict{font-size:18px;font-weight:500}
+.risk{margin-top:18px}
+.risk .seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:8px 0 4px}
+.risk .seg i{height:8px;border-radius:4px;background:var(--soft)}
+.risk .lbl{display:flex;justify-content:space-between;font-size:12px;color:var(--mute)}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:18px}
+.facts div{padding:12px 14px}
+.fac{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:4px 12px;align-items:center;padding:6px 0;font-size:14px}
+.fac .tr{grid-column:1/-1;height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
+.fac .tr i{display:block;height:100%;border-radius:3px;background:var(--blue)}
+.fac em{font-style:normal;text-align:right;color:var(--mute)}
+.fac small{grid-column:1/-1;color:var(--mute);font-size:13px}
+.disc{font-size:12px;color:var(--mute);margin:14px 0 0}
+.toast{position:fixed;left:50%;top:12px;transform:translate(-50%,-160%);width:min(440px,calc(100vw - 24px));background:var(--bg);border-radius:20px;box-shadow:0 8px 28px rgba(0,0,0,.22);padding:12px 16px;display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;align-items:center;transition:transform .35s cubic-bezier(.2,.8,.2,1);z-index:9}
+.toast.on{transform:translate(-50%,0)}
+.toast .ic{width:32px;height:32px;border-radius:50%;background:var(--red);display:grid;place-items:center}
+.toast .ic svg{width:16px;height:16px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.toast small{display:block;font-size:12px;color:var(--mute)}.toast b{font-weight:500;display:block}.toast span{font-size:14px;color:var(--mute)}
+.snack{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:light-dark(#303134,#e8e8ea);color:light-dark(#fff,#111);border-radius:12px;padding:6px 6px 6px 16px;display:flex;gap:12px;align-items:center;font-size:14px;z-index:8;width:min(420px,calc(100vw - 24px));justify-content:space-between;min-height:48px}
+.snack button{color:light-dark(#a8c7fa,#0b57d0);font-weight:500;min-height:40px;padding:0 12px}
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.32);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet{background:var(--bg);width:100%;max-width:460px;border-radius:28px 28px 0 0;padding:12px 20px 28px;max-height:92vh;overflow-y:auto}
+.grab{width:32px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 16px}
+.sheet h3{font-size:20px;font-weight:500;margin:0 0 6px}
+.sheet .lead{font-size:14px;color:var(--mute);margin:0 0 18px}
+form{display:grid;gap:16px}
+label{display:grid;gap:6px;font-size:14px;font-weight:500}
+label small,.help{font-size:13px;color:var(--mute);font-weight:400;line-height:1.4}
+input,select{font:inherit;font-size:16px;height:52px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);width:100%}
+input:disabled{color:var(--mute);background:var(--soft)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.seg2{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg2 button{border-radius:0;min-height:48px;font-size:15px;font-weight:500;color:var(--mute)}
+.seg2 button[aria-pressed=true]{background:light-dark(#e8f0fe,#1d2b45);color:var(--blue)}
+.box{border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:12px}
+.box.auto{background:light-dark(#f6f9ff,#161c27);border-color:light-dark(#d3e3fd,#25324a)}
+.why{font-size:14px;color:var(--ink);margin:0}
+.sw{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center}
+.sw input[type=checkbox]{appearance:none;width:52px;height:32px;border-radius:999px;background:var(--line);position:relative;padding:0;border:0;cursor:pointer;flex:none}
+.sw input[type=checkbox]::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:50%;background:#fff;transition:left .2s;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.sw input[type=checkbox]:checked{background:var(--blue)}
+.sw input[type=checkbox]:checked::after{left:24px}
+.sw .help{grid-column:1/-1}
+.inline{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);grid-column:1/-1}
+.inline{flex-wrap:wrap}.inline input{width:72px;height:44px;padding:0 10px}
+.err{color:var(--red);font-size:14px;margin:0}
+[hidden]{display:none!important}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app">
+
+<section id="gate" hidden>
+ <div class="top"><h1>Stop-loss alerts</h1></div>
+ <form id="gateForm" style="margin-top:24px">
+  <label>App token<small>Shown in the server window when the app starts, and saved in data/token.txt. You enter it once on this phone.</small><input id="tok" autocomplete="off" required></label>
+  <p class="err" id="gateErr" hidden>That token didn't work. Check it and try again.</p>
+  <button class="pri">Continue</button>
+ </form>
+</section>
+
+<section id="home" hidden>
+ <div class="top"><h1>Stop-loss alerts</h1><button class="icon" id="openAdd" aria-label="Add"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+ <div class="tabs" role="tablist"><button role="tab" id="tStocks" aria-selected="true">My stocks</button><button role="tab" id="tIpos" aria-selected="false">IPOs</button></div>
+ <div id="paneStocks">
+  <div class="hero"><p class="big num" id="sum"></p><div class="chip" id="chip"><i></i><span></span></div></div>
+  <div class="list" id="list"></div>
+  <h2>Recent alerts</h2>
+  <div id="feed"></div>
+ </div>
+ <div id="paneIpos" hidden>
+  <div class="hero"><p class="big" id="isum"></p><div class="chip"><i></i><span>Scored from the numbers you enter</span></div></div>
+  <div class="list" id="ipolist"></div>
+ </div>
+ <div class="foot" id="foot"></div>
+</section>
+
+<section id="detail" hidden>
+ <div class="top"><button class="icon" id="back" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button></div>
+ <div id="dbody"></div>
+</section>
+
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span class="ic"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></span><div><small>Stop-loss alerts · now</small><b id="toastT"></b><span id="toastB"></span></div></div>
+<div class="snack" id="snack" hidden><span id="snackT"></span><button id="snackBtn" hidden>Undo</button></div>
+
+<div class="scrim" id="sheetStock" hidden>
+ <div class="sheet" role="dialog" aria-labelledby="sT">
+  <div class="grab"></div><h3 id="sT">Add a stock</h3><p class="lead">You'll get a phone alert if the price falls to your stop.</p>
+  <form id="fStock" novalidate>
+   <div class="two" id="symRow">
+    <label>Symbol<input id="sym" placeholder="SBIN" autocomplete="off" autocapitalize="characters"></label>
+    <label>Exchange<select id="ex"><option>NSE</option><option>BSE</option></select></label>
+    <small class="help" style="grid-column:1/-1">The short code in your broker app, like SBIN for State Bank of India.</small>
+   </div>
+   <div class="two">
+    <label>Bought at (₹)<input id="buy" type="number" inputmode="decimal" step="0.05" min="0"></label>
+    <label>Quantity<input id="qty" type="number" inputmode="numeric" step="1" min="0" placeholder="Optional"></label>
+    <small class="help" style="grid-column:1/-1">Your average buy price. With quantity, the app shows the rupees you keep or lose at the stop.</small>
+   </div>
+
+   <div>
+    <p style="margin:0 0 6px;font-size:14px;font-weight:500">Stop-loss</p>
+    <p class="help" style="margin:0 0 10px">How far the price may fall from its highest point before you're alerted. Example: with 5%, a stock that peaked at ₹1,000 alerts you at ₹950.</p>
+    <div class="seg2" role="group" aria-label="How to set the stop"><button type="button" id="mAuto" aria-pressed="true">Auto</button><button type="button" id="mMan" aria-pressed="false">Set it myself</button></div>
+   </div>
+   <div class="box auto" id="autoBox">
+    <p class="why" id="why">Type the symbol and the app suggests values from how much this stock usually moves.</p>
+    <p class="help" style="margin:0">Auto updates these every trading morning. Your stop still only moves up.</p>
+   </div>
+   <div class="two">
+    <label>Stop-loss %<input id="pct" type="number" inputmode="decimal" step="0.5" min="0" value="7"></label>
+    <label>Stop type<select id="mode"><option value="trail">Trailing</option><option value="fixed">Fixed</option></select></label>
+    <small class="help" style="grid-column:1/-1">Trailing rises with the price and never comes down. Fixed stays at your buy price minus the %.</small>
+   </div>
+
+   <div class="box">
+    <div class="sw"><span>Profit target</span><input type="checkbox" id="xT" checked aria-label="Profit target"><span class="help">An alert when your gain reaches the target, so you can decide whether to book profit.</span>
+     <span class="inline">Alert at +<input id="vT" type="number" inputmode="decimal" step="0.5">%</span></div>
+   </div>
+   <div class="box">
+    <div class="sw"><span>Break-even lock</span><input type="checkbox" id="xB" checked aria-label="Break-even lock"><span class="help">Once you're up by this much, the stop never sits below your buy price, so a winner can't turn into a loss.</span>
+     <span class="inline">After +<input id="vB" type="number" inputmode="decimal" step="0.5">%</span></div>
+   </div>
+   <div class="box">
+    <div class="sw"><span>Tighter stop in profit</span><input type="checkbox" id="xG" checked aria-label="Tighter stop in profit"><span class="help">After a big gain, the stop moves closer to protect more of it.</span>
+     <span class="inline">After +<input id="vG1" type="number" inputmode="decimal" step="0.5">%, stop<input id="vG2" type="number" inputmode="decimal" step="0.5">%</span></div>
+   </div>
+   <div class="box">
+    <div class="sw"><span>Only at candle close</span><input type="checkbox" id="xC" aria-label="Only at candle close"><span class="help">Ignores a quick dip that recovers within 5 minutes. Fewer false alerts, but an alert can come up to 5 minutes later.</span></div>
+   </div>
+   <div class="box">
+    <div class="sw"><span>This is a listed IPO</span><input type="checkbox" id="xI" aria-label="This is a listed IPO"><span class="help">Adds a hold score and risk meter for the new listing.</span></div>
+    <div class="two" id="ipoFields" hidden>
+     <label>Issue price (₹)<input id="iss" type="number" inputmode="decimal" step="0.05"></label>
+     <label>Listing date<input id="lst" type="date"></label>
+    </div>
+   </div>
+   <p class="err" id="sErr" hidden></p>
+   <button class="pri" id="sSave">Start watching</button>
+  </form>
+ </div>
+</div>
+
+<div class="scrim" id="sheetIpo" hidden>
+ <div class="sheet" role="dialog" aria-labelledby="iT">
+  <div class="grab"></div><h3 id="iT">Add an IPO</h3><p class="lead">Fill in what you know from the IPO page on your broker app or the exchange. Blank fields are left out of the score.</p>
+  <form id="fIpo" novalidate>
+   <label>Company name<input id="iName" autocomplete="off"></label>
+   <div class="two"><label>Price band<input id="iBand" placeholder="₹268–282"></label><label>Lot size (shares)<input id="iLot" type="number" inputmode="numeric"></label></div>
+   <div class="two"><label>Opens<input id="iOpen" type="date"></label><label>Closes<input id="iClose" type="date"></label></div>
+   <div class="two"><label>Allotment<input id="iAllot" type="date"></label><label>Listing<input id="iList" type="date"></label></div>
+   <small class="help">You get a phone note on each of these dates at 9 AM.</small>
+   <div><p style="margin:0 0 6px;font-size:14px;font-weight:500">Subscribed (times)</p>
+    <div class="three"><label><small>Big funds (QIB)</small><input id="iQib" type="number" inputmode="decimal" step="0.01"></label><label><small>NII</small><input id="iNii" type="number" inputmode="decimal" step="0.01"></label><label><small>Retail</small><input id="iRet" type="number" inputmode="decimal" step="0.01"></label></div>
+    <label style="margin-top:8px"><small>Overall</small><input id="iAll" type="number" inputmode="decimal" step="0.01"></label></div>
+   <label>Grey market premium %<small>Unofficial, from IPO news sites. Leave blank if unsure.</small><input id="iGmp" type="number" inputmode="decimal" step="0.1"></label>
+   <div class="two"><label>P/E<input id="iPe" type="number" inputmode="decimal" step="0.1"></label><label>Industry P/E<input id="iIpe" type="number" inputmode="decimal" step="0.1"></label></div>
+   <div class="two"><label>Revenue growth %<input id="iRg" type="number" inputmode="decimal" step="0.1"></label><label>Profit growth %<input id="iPg" type="number" inputmode="decimal" step="0.1"></label></div>
+   <label>Fresh issue %<small>Share of the IPO money that goes to the company, not to owners selling shares.</small><input id="iFresh" type="number" inputmode="decimal" step="1"></label>
+   <div class="sw"><span>SME IPO</span><input type="checkbox" id="iSme" aria-label="SME IPO"><span class="help">Small company IPOs carry more risk.</span></div>
+   <p class="err" id="iErr" hidden></p>
+   <button class="pri">Save IPO</button>
+  </form>
+ </div>
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const inr=(n,d=2)=>n==null?'—':'₹'+Number(n).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const pc=n=>n==null?'—':(n>=0?'+':'−')+Math.abs(n).toFixed(2)+'%';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const TONES=['#d3e3fd','#c4eed0','#fde293','#f6d6d4','#e9d7fd','#c2e7ff'];
+const tone=s=>TONES[[...String(s)].reduce((a,c)=>a+c.charCodeAt(0),0)%TONES.length];
+const bell='<svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg>';
+const RISK=['Low','Moderate','High'],RCOL=['var(--green)','var(--amber)','var(--red)'];
+const clock=ts=>new Date(ts*1000).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'});
+const day=s=>s?new Date(s+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short'}):'';
+const todayIST=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
+const IMPORTANT=['stop_hit','near_stop','target','ipo','summary'];
+let token='';try{token=localStorage.getItem('slToken')||''}catch(e){}
+let S=null,view='home',tab='stocks',sel=null,editId=null,editIpo=null,auto=true,lastEvent=null,snackT=null,toastT=null,undo=null;
+
+async function api(method,path,body){
+ const r=await fetch(path,{method,headers:{'X-Token':token,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+ if(r.status===401){showGate(true);throw new Error('token')}
+ const d=await r.json().catch(()=>({}));
+ if(!r.ok)throw new Error(d.error||'Something went wrong');
+ return d;
+}
+function showGate(bad){$('gate').hidden=false;$('home').hidden=$('detail').hidden=true;$('gateErr').hidden=!bad||!token}
+$('gateForm').addEventListener('submit',async e=>{e.preventDefault();token=$('tok').value.trim();try{localStorage.setItem('slToken',token)}catch(x){}$('gate').hidden=true;await load()});
+
+async function load(){
+ try{S=await api('GET','/api/state')}catch(e){if(e.message!=='token')snack('Can\'t reach the server. Retrying.');return}
+ $('gate').hidden=true;
+ const hit=S.events.find(ev=>ev.kind==='stop_hit');
+ if(lastEvent!==null&&hit&&hit.id>lastEvent)toast(hit.title,hit.body);
+ lastEvent=S.events.length?S.events[0].id:0;
+ draw();
+}
+function toast(t,b){$('toastT').textContent=t;$('toastB').textContent=b;$('toast').classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>$('toast').classList.remove('on'),5000)}
+function snack(t,undoFn){$('snackT').textContent=t;$('snackBtn').hidden=!undoFn;undo=undoFn||null;$('snack').hidden=false;clearTimeout(snackT);snackT=setTimeout(()=>{$('snack').hidden=true;undo=null},5000)}
+$('snackBtn').addEventListener('click',async()=>{const f=undo;$('snack').hidden=true;undo=null;if(f){await f();await load()}});
+
+const stateOf=p=>p.state==='hit'?'hit':p.gap!=null&&p.gap<1.5?'warn':'ok';
+function draw(){
+ if(!S)return;
+ $('home').hidden=view!=='home';$('detail').hidden=view==='home';
+ if(view==='home')drawHome();else if(view==='stock')drawStock();else drawIpo();
+}
+function drawHome(){
+ $('tStocks').setAttribute('aria-selected',tab==='stocks');$('tIpos').setAttribute('aria-selected',tab==='ipos');
+ $('paneStocks').hidden=tab!=='stocks';$('paneIpos').hidden=tab!=='ipos';
+ $('openAdd').setAttribute('aria-label',tab==='stocks'?'Add a stock':'Add an IPO');
+ const P=S.positions,hits=P.filter(p=>p.state==='hit').length,near=P.filter(p=>stateOf(p)==='warn').length;
+ $('sum').textContent=`${P.length} stock${P.length===1?'':'s'}`;
+ const c=$('chip');c.className='chip'+(hits?' hit':near?' warn':'');
+ c.querySelector('span').textContent=!P.length?'Tap + to add your first stock':hits?`${hits} stop hit`:near?`${near} close to ${near===1?'its':'their'} stop`:'All above their stops';
+ $('list').innerHTML=P.map(p=>{const s=stateOf(p);
+  const right=s==='hit'?'<span class="hit">Stop hit</span>':s==='warn'?`<span class="warn">${p.gap.toFixed(1)}% to stop</span>`:`<span class="${p.gain>=0?'up':'down'}">${pc(p.gain)}</span>`;
+  return `<button class="row" data-id="${p.id}"><span class="av" style="--c:${tone(p.symbol)}">${esc(p.symbol[0])}</span>
+  <span><div class="nm">${esc(p.name)}</div><div class="sub">${esc(p.symbol)}${p.ipo?' · IPO':''} · stop ${inr(p.stop,0)}</div></span>
+  <span class="rp num"><div>${inr(p.price)}</div><div class="sub">${right}</div></span></button>`}).join('');
+ const ev=S.events.filter(e=>IMPORTANT.includes(e.kind));
+ $('feed').innerHTML=ev.length?ev.slice(0,4).map(n=>`<div class="al ${esc(n.kind)}"><span class="ic">${bell}</span><span><b>${esc(n.title)}</b><span>${esc(n.body).replace(/\n/g,'<br>')}</span></span><time>${clock(n.ts)}</time></div>`).join(''):'<p class="empty">No alerts yet</p>';
+ $('isum').textContent=`${S.ipos.length} IPO${S.ipos.length===1?'':'s'}`;
+ $('ipolist').innerHTML=S.ipos.length?S.ipos.map(i=>{const x=i.insight;
+  return `<button class="row" data-ipo="${i.id}"><span class="av" style="--c:${tone(i.name)}">${esc(i.name[0])}</span>
+  <span><div class="nm">${esc(i.name)}</div><div class="sub">${esc(ipoWhen(i))}${i.band?' · '+esc(i.band):''}</div></span>
+  <span class="rp"><div class="num">${x.score??'—'}<span class="sub">/100</span></div><div class="sub" style="color:${RCOL[x.risk]}">${RISK[x.risk]} risk</div></span></button>`}).join(''):'<p class="empty">Tap + to add an IPO you are looking at.</p>';
+ const last=S.last_check?`last check ${clock(S.last_check)}`:'no checks yet';
+ $('foot').innerHTML=`<div><span class="dot" style="background:${S.market_open?'var(--green)':'var(--mute)'}"></span>${S.market_open?'Market open':'Market closed'} · ${last}</div>
+ <div><span class="dot" style="background:${S.phone_ready?'var(--green)':'var(--amber)'}"></span>${S.phone_ready?'Phone alerts on':'Phone alerts not set up yet. See the README'}</div>
+ <div><button class="link" id="testBtn">Send a test alert</button></div>`;
+}
+function ipoWhen(i){const t=todayIST();
+ if(i.listing_date&&i.listing_date<=t)return 'Listed '+day(i.listing_date);
+ if(i.close_date&&i.close_date<t)return 'Closed';
+ if(i.open_date&&i.open_date>t)return 'Opens '+day(i.open_date);
+ if(i.close_date)return i.close_date===t?'Closes today':'Open till '+day(i.close_date);
+ return i.status||'Dates not set'}
+
+function chart(p){
+ const H=p.history;if(!H||H.length<2)return '<p class="empty">The chart fills in as prices come in.</p>';
+ return '<svg class="chart" id="chart" role="img" aria-label="Price and stop line"></svg>';
+}
+function drawChart(){
+ const svg=$('chart');if(!svg||view!=='stock')return;const p=S.positions.find(x=>x.id===sel);if(!p)return;
+ const h=p.history,W=svg.clientWidth||400,Ht=180,pad=6,R=48;
+ const all=h.flatMap(x=>[x[1],x[2]]),mn=Math.min(...all),mx=Math.max(...all),n=h.length;
+ const X=i=>pad+i/(n-1)*(W-pad-R),Y=v=>pad+(1-(v-mn)/((mx-mn)||1))*(Ht-pad*2);
+ const path=k=>h.map((x,i)=>(i?'L':'M')+X(i).toFixed(1)+','+Y(x[k]).toFixed(1)).join('');
+ const col=p.state==='hit'||p.gain<0?'var(--red)':'var(--green)';
+ svg.setAttribute('viewBox',`0 0 ${W} ${Ht}`);
+ svg.innerHTML=`<path d="${path(2)}" fill="none" stroke="var(--blue)" stroke-width="1.5" stroke-dasharray="5 4"/><path d="${path(1)}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(n-1)}" cy="${Y(h[n-1][1])}" r="4" fill="${col}"/><text x="${W-R+8}" y="${Y(h[n-1][2])+4}" font-size="12" fill="var(--blue)">Stop</text>`;
+}
+const ring=(sc,col)=>{const c=2*Math.PI*40,v=sc??0;return `<svg class="ring" viewBox="0 0 96 96" role="img" aria-label="Score ${sc??'not available'}"><circle cx="48" cy="48" r="40" fill="none" stroke="var(--soft)" stroke-width="8"/><circle cx="48" cy="48" r="40" fill="none" stroke="${col}" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(c*v/100).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 48 48)"/><text x="48" y="55" text-anchor="middle" font-size="24" font-weight="500" fill="currentColor">${sc??'—'}</text></svg>`};
+const scol=s=>s==null?'var(--mute)':s>=70?'var(--green)':s>=50?'var(--amber)':'var(--red)';
+const riskHtml=r=>`<div class="risk"><span class="sub">Risk</span><div class="seg">${[0,1,2].map(i=>`<i style="${i<=r?'background:'+RCOL[r]:''}"></i>`).join('')}</div><div class="lbl"><span>Low</span><span>Moderate</span><span>High</span></div></div>`;
+const facHtml=f=>f.map(([n,v,w,why])=>`<div class="fac"><span>${esc(n)}</span><em class="num">${v}/${w}</em><span class="tr"><i style="width:${v/w*100}%"></i></span><small>${esc(why)}</small></div>`).join('');
+
+function drawStock(){
+ const p=S.positions.find(x=>x.id===sel);if(!p){view='home';return draw()}
+ const s=stateOf(p),r=p.rule;
+ const msg=s==='hit'?'The price fell below your stop and you were alerted.':s==='warn'?`Close to your stop. You'll be alerted if it falls to ${inr(p.stop)}.`:`You'll be alerted if it falls to ${inr(p.stop)}.`;
+ const tags=[r.mode==='trail'?`Trailing ${r.stop_pct}%`:`Fixed ${r.stop_pct}%`,p.auto?'Auto':null,r.target_pct!=null?`Target +${r.target_pct}%${p.target_hit?' reached':''}`:null,r.breakeven_pct!=null?`Break-even after +${r.breakeven_pct}%`:null,...r.tiers.map(t=>`${t[1]}% after +${t[0]}%`),r.close_only?'Candle close only':null].filter(Boolean);
+ let ins='';
+ if(p.insight){const x=p.insight;ins=`<div class="ins"><h4>IPO insight</h4><div class="score">${ring(x.score,scol(x.score))}<div><p class="sub">Hold score</p><p class="verdict">${esc(x.verdict)}</p><p class="sub">Issue price ${inr(p.ipo.issue,0)}</p></div></div>${riskHtml(x.risk)}
+  ${x.parts.length?`<details><summary><span>Why this score</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></summary>${facHtml(x.parts)}</details>`:''}<p class="disc">The app's own score from price data. Not advice.</p></div>`}
+ $('dbody').innerHTML=`<div class="dh"><span class="av lg" style="--c:${tone(p.symbol)}">${esc(p.symbol[0])}</span><div><p class="nm">${esc(p.name)}</p><p class="sub">${esc(p.symbol)} · ${esc(p.exchange)}${p.ipo?' · listed IPO':''}</p></div></div>
+ <p class="price num">${inr(p.price)}</p>
+ <p class="chg num ${p.gain>=0?'up':'down'}">${pc(p.gain)} since you bought at ${inr(p.buy)}</p>
+ ${chart(p)}
+ <div class="trio num"><div><span>Stop</span><b style="color:var(--blue)">${inr(p.stop,0)}</b></div><div><span>To stop</span><b class="${s==='ok'?'':s}">${p.gap==null?'—':p.gap.toFixed(1)+'%'}</b></div><div><span>Highest</span><b>${inr(p.high,0)}</b></div></div>
+ <p class="state ${s}"><i></i><span>${msg}</span></p>
+ <p class="rule">The stop is ${p.now_pct}% below the highest price${p.now_pct<r.stop_pct?', tighter now that you are in profit':''}${p.locked?', and never below your buy price':''}.</p>
+ ${p.money_at_stop!=null?`<p class="rule num">${Math.abs(p.money_at_stop)<1?`At the stop you break even on ${p.qty} shares.`:`At the stop you ${p.money_at_stop>0?'keep':'lose'} <b class="${p.money_at_stop>0?'up':'down'}">${inr(Math.abs(p.money_at_stop),0)}</b> on ${p.qty} shares.`}</p>`:''}
+ <div class="tags">${tags.map(t=>`<span>${esc(t)}</span>`).join('')}</div>
+ ${p.auto&&p.why?`<p class="rule">${esc(p.why)}</p>`:''}
+ ${p.state==='hit'?'<button class="pri" id="rearm">Watch again from here</button>':''}
+ <div class="acts"><button class="ghost" id="edit">Edit</button><button class="ghost danger" id="remove">Remove</button></div>
+ ${ins}
+ <details><summary><span>${p.at?`Updated ${clock(p.at)} · ${esc(p.from)}`:'Waiting for the first price'}</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></summary>
+ ${S.sources.map(x=>`<div class="src"><span>${esc(x.name)}${x.next?' · next':''}</span><span>${x.ok?'Working':'Resting '+Math.ceil(x.retry_in/60)+' min'}</span></div>`).join('')}
+ <ul class="log">${S.log.map(l=>`<li>${clock(l.ts)} ${esc(l.text)}</li>`).join('')||'<li>Sources are asked in turn, one every 20 seconds.</li>'}</ul></details>`;
+ requestAnimationFrame(drawChart);
+}
+function drawIpo(){
+ const i=S.ipos.find(x=>x.id===sel);if(!i){view='home';return draw()}
+ const x=i.insight,sub=i.sub||{},lo=i.band?Number(String(i.band).split(/[–-]/).pop().replace(/[^\d.]/g,'')):0;
+ const f=[['Price band',i.band],['Minimum to apply',lo&&i.lot?inr(lo*i.lot,0):null],['Subscribed',sub.all!=null?sub.all+'×':null],['Big funds (QIB)',sub.qib!=null?sub.qib+'×':null],['Retail',sub.ret!=null?sub.ret+'×':null],['Grey market premium',i.gmp!=null?i.gmp+'%':null],['P/E',i.pe!=null?`${i.pe}${i.industry_pe?' vs '+i.industry_pe:''}`:null],['Opens',day(i.open_date)],['Closes',day(i.close_date)],['Allotment',day(i.allotment_date)],['Listing',day(i.listing_date)]].filter(r=>r[1]);
+ $('dbody').innerHTML=`<div class="dh"><span class="av lg" style="--c:${tone(i.name)}">${esc(i.name[0])}</span><div><p class="nm">${esc(i.name)}</p><p class="sub">${esc(ipoWhen(i))}${i.sme?' · SME':''}</p></div></div>
+ <div class="ins" style="border:0;padding-top:16px"><div class="score">${ring(x.score,scol(x.score))}<div><p class="sub">App score</p><p class="verdict">${esc(x.verdict)}</p><p class="sub">${x.score==null?'Add more numbers to get a score':x.score>=70?'Strong demand at a fair price':x.score>=50?'Some good signs, some weak ones':'Weak demand or a high price'}</p></div></div>
+ ${riskHtml(x.risk)}
+ <div class="facts num">${f.map(r=>`<div><span>${r[0]}</span><b>${esc(r[1])}</b></div>`).join('')}</div>
+ ${x.parts.length?`<details open><summary><span>Why this score</span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></summary>${facHtml(x.parts)}</details>`:''}
+ <div class="acts"><button class="ghost" id="editIpo">Edit</button><button class="ghost danger" id="removeIpo">Remove</button></div>
+ <p class="disc">The app's own score from the numbers entered. The grey market premium is unofficial. Not advice.</p></div>`;
+}
+
+// navigation
+$('tStocks').addEventListener('click',()=>{tab='stocks';draw()});
+$('tIpos').addEventListener('click',()=>{tab='ipos';draw()});
+$('list').addEventListener('click',e=>{const b=e.target.closest('.row');if(b){sel=+b.dataset.id;view='stock';draw();scrollTo(0,0)}});
+$('ipolist').addEventListener('click',e=>{const b=e.target.closest('.row');if(b){sel=+b.dataset.ipo;view='ipo';draw();scrollTo(0,0)}});
+$('back').addEventListener('click',()=>{view='home';draw()});
+$('foot').addEventListener('click',async e=>{if(e.target.id!=='testBtn')return;try{const r=await api('POST','/api/test-alert');snack(r.sent?'Test alert sent. Check your phone.':'Phone alerts are not set up yet.')}catch(x){snack(x.message)}});
+$('dbody').addEventListener('click',async e=>{
+ const id=e.target.closest('button')?.id;if(!id)return;
+ try{
+  if(id==='rearm'){await api('POST',`/api/positions/${sel}/rearm`);snack('Watching again from the current price')}
+  if(id==='edit')openStock(S.positions.find(x=>x.id===sel));
+  if(id==='remove'){const p=S.positions.find(x=>x.id===sel);await api('DELETE',`/api/positions/${sel}`);view='home';
+   snack(`Removed ${p.symbol}. Alerts stopped.`,()=>api('POST',`/api/positions/${p.id}/restore`))}
+  if(id==='editIpo')openIpo(S.ipos.find(x=>x.id===sel));
+  if(id==='removeIpo'){const i=S.ipos.find(x=>x.id===sel);await api('DELETE',`/api/ipos/${sel}`);view='home';snack(`Removed ${i.name}`,()=>api('POST','/api/ipos',i))}
+  await load();
+ }catch(x){if(x.message!=='token')snack(x.message)}
+});
+$('openAdd').addEventListener('click',()=>tab==='stocks'?openStock(null):openIpo(null));
+for(const s of ['sheetStock','sheetIpo'])$(s).addEventListener('click',e=>{if(e.target.id===s)$(s).hidden=true});
+addEventListener('keydown',e=>{if(e.key==='Escape'){$('sheetStock').hidden=$('sheetIpo').hidden=true}});
+
+
+// stock sheet
+function setAuto(on){auto=on;$('mAuto').setAttribute('aria-pressed',on);$('mMan').setAttribute('aria-pressed',!on);$('autoBox').hidden=!on;
+ for(const k of ['pct','vT','vB','vG1','vG2'])$(k).disabled=on}
+$('mAuto').addEventListener('click',()=>{setAuto(true);suggest()});
+$('mMan').addEventListener('click',()=>setAuto(false));
+for(const [x,v] of [['xT',['vT']],['xB',['vB']],['xG',['vG1','vG2']]])$(x).addEventListener('change',()=>v.forEach(k=>$(k).closest('.inline').hidden=!$(x).checked));
+$('xI').addEventListener('change',()=>{$('ipoFields').hidden=!$('xI').checked});
+let sugT=null;
+$('sym').addEventListener('input',()=>{clearTimeout(sugT);sugT=setTimeout(suggest,600)});
+$('ex').addEventListener('change',suggest);
+async function suggest(){
+ if(!auto)return;const sym=$('sym').value.trim().toUpperCase();if(!sym)return;
+ $('why').textContent='Looking at how '+sym+' usually moves...';
+ try{const s=await api('GET',`/api/suggest?symbol=${encodeURIComponent(sym)}&exchange=${$('ex').value}`);
+  if(!auto)return;
+  $('pct').value=s.stop_pct;$('vT').value=s.target_pct;$('vB').value=s.breakeven_pct;$('vG1').value=s.tiers[0][0];$('vG2').value=s.tiers[0][1];
+  $('why').textContent=`Suggested stop ${s.stop_pct}%. ${s.why}`;
+ }catch(x){$('why').textContent='Could not look up this stock right now, so a middle value of 7% is used.'}
+}
+function openStock(p){
+ editId=p?p.id:null;$('sErr').hidden=true;
+ $('sT').textContent=p?`Edit ${p.symbol}`:'Add a stock';$('sSave').textContent=p?'Save changes':'Start watching';
+ $('symRow').hidden=!!p;$('sym').value=p?p.symbol:'';$('ex').value=p?p.exchange:'NSE';
+ $('buy').value=p?p.buy:'';$('qty').value=p&&p.qty?p.qty:'';
+ const r=p?p.rule:{stop_pct:7,mode:'trail',target_pct:14,breakeven_pct:7,tiers:[[14,4]],close_only:false};
+ $('pct').value=r.stop_pct;$('mode').value=r.mode;
+ $('xT').checked=r.target_pct!=null;$('vT').value=r.target_pct??14;
+ $('xB').checked=r.breakeven_pct!=null;$('vB').value=r.breakeven_pct??r.stop_pct;
+ $('xG').checked=r.tiers.length>0;$('vG1').value=r.tiers[0]?.[0]??14;$('vG2').value=r.tiers[0]?.[1]??4;
+ $('xC').checked=!!r.close_only;$('xI').checked=!!p?.ipo;$('ipoFields').hidden=!p?.ipo;$('iss').value=p?.ipo?.issue??'';$('lst').value=p?.ipo?.listed_on??'';
+ for(const x of ['xT','xB','xG'])$(x).dispatchEvent(new Event('change'));
+ setAuto(p?!!p.auto:true);
+ $('why').textContent=p&&p.why?p.why:'Type the symbol and the app suggests values from how much this stock usually moves.';
+ $('sheetStock').hidden=false;setTimeout(()=>(p?$('buy'):$('sym')).focus(),50);
+}
+$('fStock').addEventListener('submit',async e=>{
+ e.preventDefault();$('sErr').hidden=true;
+ const n=k=>$(k).value===''?null:Number($(k).value);
+ const body={symbol:$('sym').value.trim().toUpperCase(),exchange:$('ex').value,buy:n('buy'),qty:n('qty'),auto,stop_pct:n('pct'),mode:$('mode').value,
+  target_pct:$('xT').checked?n('vT'):null,breakeven_pct:$('xB').checked?n('vB'):null,tiers:$('xG').checked?[[n('vG1'),n('vG2')]]:[],close_only:$('xC').checked,
+  ipo_issue:$('xI').checked?n('iss'):null,listed_on:$('xI').checked?$('lst').value:null};
+ try{if(editId){await api('PUT',`/api/positions/${editId}`,body)}else{await api('POST','/api/positions',body)}
+  $('sheetStock').hidden=true;snack(editId?'Saved':`Watching ${body.symbol}`);await load();
+ }catch(x){if(x.message!=='token'){$('sErr').textContent=x.message;$('sErr').hidden=false}}
+});
+
+// ipo sheet
+const IPOMAP={iName:'name',iBand:'band',iLot:'lot',iOpen:'open_date',iClose:'close_date',iAllot:'allotment_date',iList:'listing_date',iGmp:'gmp',iPe:'pe',iIpe:'industry_pe',iRg:'revenue_growth',iPg:'profit_growth'};
+function openIpo(i){
+ editIpo=i?i.id:null;$('iErr').hidden=true;$('iT').textContent=i?`Edit ${i.name}`:'Add an IPO';
+ for(const [id,k] of Object.entries(IPOMAP))$(id).value=i?.[k]??'';
+ const s=i?.sub||{};$('iQib').value=s.qib??'';$('iNii').value=s.nii??'';$('iRet').value=s.ret??'';$('iAll').value=s.all??'';
+ $('iFresh').value=i?.fresh_share!=null?Math.round(i.fresh_share*100):'';$('iSme').checked=!!i?.sme;
+ $('sheetIpo').hidden=false;setTimeout(()=>$('iName').focus(),50);
+}
+$('fIpo').addEventListener('submit',async e=>{
+ e.preventDefault();$('iErr').hidden=true;
+ const body={sub:{qib:$('iQib').value,nii:$('iNii').value,ret:$('iRet').value,all:$('iAll').value},fresh_share:$('iFresh').value,sme:$('iSme').checked};
+ for(const [id,k] of Object.entries(IPOMAP))body[k]=$(id).value;
+ try{if(editIpo){await api('PUT',`/api/ipos/${editIpo}`,body)}else{await api('POST','/api/ipos',body)}
+  $('sheetIpo').hidden=true;snack('IPO saved');await load();
+ }catch(x){if(x.message!=='token'){$('iErr').textContent=x.message;$('iErr').hidden=false}}
+});
+
+const ro=new ResizeObserver(drawChart);ro.observe($('detail'));
+if(!token)showGate(false);else load();
+setInterval(()=>{if(token&&document.visibilityState==='visible'&&$('sheetStock').hidden&&$('sheetIpo').hidden)load()},15000);
+}
+</script>
+</body>
+</html>

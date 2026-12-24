@@ -1,0 +1,5 @@
+# NSE trading holidays, one date per line as YYYY-MM-DD. On these days the app does not check prices.
+# Copy the dates from NSE's official holiday circular for the year (nseindia.com > Resources > Exchange Communication > Holidays).
+# Weekends are skipped automatically, so list weekday holidays only.
+# Example:
+# 2027-01-26
