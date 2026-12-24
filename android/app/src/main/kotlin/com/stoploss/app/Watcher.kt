@@ -13,19 +13,13 @@ import android.os.PowerManager
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.stoploss.core.Advisor
-import com.stoploss.core.CandleCloser
-import com.stoploss.core.GoogleFinance
 import com.stoploss.core.IpoScore
 import com.stoploss.core.Kind
 import com.stoploss.core.Market
-import com.stoploss.core.Nse
-import com.stoploss.core.QuoteFilter
-import com.stoploss.core.Rotator
 import com.stoploss.core.Rule
 import com.stoploss.core.Yahoo
 import com.stoploss.core.inr
 import com.stoploss.core.retune
-import com.stoploss.core.update
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -56,9 +50,6 @@ class Watcher : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var loop: Job? = null
     private val poke = Channel<Unit>(Channel.CONFLATED)
-    private val rotator = Rotator(listOf(Yahoo, Nse, GoogleFinance))
-    private val filter = QuoteFilter()
-    private val closer = CandleCloser(5)
     private var wake: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -87,7 +78,7 @@ class Watcher : Service() {
             val count = Store.state.value.items.count { !it.pos.hit }
             if (open && count > 0) {
                 holdWake()
-                runCatching { tick(t) }
+                runCatching { Checker.check(this@Watcher) }
                 ongoing("Watching $count · ${Market.now(now()).format(TIME)}")
                 withTimeoutOrNull(TICK_MS) { poke.receive() }
             } else {
@@ -128,35 +119,7 @@ class Watcher : Service() {
         am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at * 1000, pi)
     }
 
-    private fun tick(t: Long) {
-        val active = Store.state.value.items.filter { !it.pos.hit }
-        val wanted = active.map { it.symbol to it.exchange }.distinct()
-        if (wanted.isEmpty()) return
-        val (quotes, log) = rotator.fetch(wanted)
-        val accepted = mutableMapOf<String, Triple<Double, Long, Pair<String, Double?>>>()
-        for ((sym, q) in quotes) {
-            active.firstOrNull { it.symbol == sym }?.pos?.lastPrice?.let { filter.seed(sym, it) }
-            val price = filter.check(q) ?: continue
-            accepted[sym] = Triple(price, q.ts, q.source to closer.add(sym, q.ts, price))
-        }
-        for (a in active) {
-            val cur = Store.item(a.id) ?: continue // removed while fetching
-            if (cur.pos.hit) continue
-            val (price, ts, sc) = accepted[cur.symbol] ?: continue
-            val p = cur.pos.copy()
-            val use = if (p.rule.closeOnly) sc.second else price
-            if (use != null) for (e in update(p, use)) alert(e.kind, e.title, e.body, t)
-            Store.put(cur.copy(pos = p, live = price, at = ts, source = sc.first,
-                history = (cur.history + Triple(ts, price, p.stop)).takeLast(400)))
-        }
-        val next = rotator.next()
-        Store.setStatus(rotator.sources.map { s -> com.stoploss.app.SourceState(s.name, rotator.health.getValue(s.name).waitUntil <= now(), s.name == next) }, t, log)
-    }
-
-    private fun alert(kind: Kind, title: String, body: String, t: Long) {
-        val id = Store.addAlert(kind, title, body, t)
-        if (kind != Kind.STOP_RAISED) Notify.alert(this, id.toInt(), kind, title, body)
-    }
+    private fun alert(kind: Kind, title: String, body: String, t: Long) = Checker.alert(this, kind, title, body, t)
 
     /** 9:00 IPO date notes and Auto stop refresh; 15:35 summary. Once a day each. */
     private fun daily(t: Long) {

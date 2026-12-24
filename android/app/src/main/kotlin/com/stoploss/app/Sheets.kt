@@ -50,6 +50,7 @@ import com.stoploss.core.applyEdit
 import com.stoploss.core.fmt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private val SYMBOL = Regex("^[A-Z0-9&\\-]{1,20}$")
@@ -98,6 +99,10 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
     val existing = id?.let { Store.item(it) }
     val r = existing?.pos?.rule
     var sym by rememberSaveable { mutableStateOf(existing?.symbol ?: "") }
+    var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
+    var query by rememberSaveable { mutableStateOf("") }
+    var hits by remember { mutableStateOf<List<Yahoo.Hit>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
     var bse by rememberSaveable { mutableStateOf(existing?.exchange == "BSE") }
     var buy by rememberSaveable { mutableStateOf(n(existing?.pos?.buy)) }
     var qty by rememberSaveable { mutableStateOf(n(existing?.pos?.qty)) }
@@ -117,6 +122,26 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
     var listed by rememberSaveable { mutableStateOf(existing?.listedOn ?: "") }
     var err by remember { mutableStateOf<String?>(null) }
 
+    LaunchedEffect(query) {
+        val q = query.trim()
+        if (existing != null || q.length < 2 || q == name) { hits = emptyList(); return@LaunchedEffect }
+        delay(400)
+        searching = true
+        hits = withContext(Dispatchers.IO) { runCatching { Yahoo.search(q) }.getOrDefault(emptyList()) }
+        searching = false
+    }
+
+    fun pick(h: Yahoo.Hit) {
+        sym = h.symbol; bse = h.exchange == "BSE"; name = h.name; query = h.name; hits = emptyList()
+    }
+
+    // Fill "Bought at" with today's price once a stock is picked, if it's still empty.
+    LaunchedEffect(sym, bse) {
+        if (existing != null || sym.isBlank() || buy.isNotBlank()) return@LaunchedEffect
+        val q = withContext(Dispatchers.IO) { runCatching { Yahoo.fetch(sym, if (bse) "BSE" else "NSE") }.getOrNull() }
+        if (q != null && buy.isBlank()) buy = fmt(com.stoploss.core.r2(q.price))
+    }
+
     LaunchedEffect(sym, bse, auto) {
         val s = sym.trim().uppercase()
         if (!auto || !SYMBOL.matches(s)) return@LaunchedEffect
@@ -129,7 +154,7 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
 
     fun save(): String? {
         val s = sym.trim().uppercase()
-        if (existing == null && !SYMBOL.matches(s)) return "Check the symbol"
+        if (existing == null && !SYMBOL.matches(s)) return "Pick a company from the list"
         val bp = d(buy)?.takeIf { it > 0 } ?: return "Enter the buy price"
         val q = if (qty.isBlank()) null else d(qty)?.takeIf { it > 0 } ?: return "Check the quantity"
         val sp = d(stop)?.takeIf { it > 0 && it < 100 } ?: return "Stop must be 0.5 to 50%"
@@ -143,7 +168,7 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
         val iss = if (iOn) d(issue)?.takeIf { it > 0 } ?: return "Enter the issue price" else null
         if (iOn && listed.isNotBlank() && !DATE.matches(listed.trim())) return "Date like 2026-12-24"
         if (existing == null) {
-            Store.put(Item(Store.newId(), s, if (bse) "BSE" else "NSE", s, auto, iss, listed.trim().ifBlank { null }, Position.new(s, bp, rule, q)))
+            Store.put(Item(Store.newId(), s, if (bse) "BSE" else "NSE", name.ifBlank { s }, auto, iss, listed.trim().ifBlank { null }, Position.new(s, bp, rule, q)))
         } else {
             val cur = Store.item(existing.id) ?: existing // latest price and history
             val p = cur.pos.copy()
@@ -151,6 +176,7 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
             Store.put(cur.copy(auto = auto, ipoIssue = iss, listedOn = listed.trim().ifBlank { null }, pos = p))
         }
         Watcher.start(act)
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { Checker.check(act, minGap = 0) } }
         return null
     }
 
@@ -160,8 +186,21 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (existing == null) "Add stock" else existing.symbol, fontSize = 22.sp, fontWeight = FontWeight.Medium)
             if (existing == null) {
-                Field(sym, { sym = it.uppercase() }, "Symbol", Modifier.fillMaxWidth(), number = false, caps = true)
-                Segmented(listOf("NSE", "BSE"), if (bse) 1 else 0) { bse = it == 1 }
+                Field(query, { query = it; if (it != name) { sym = ""; name = "" } }, "Search company", Modifier.fillMaxWidth(), number = false)
+                if (searching) Text("Searching", color = pal().mute, fontSize = 14.sp)
+                hits.take(6).forEach { h ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { pick(h) }.padding(12.dp, 10.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(h.name, 36)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(h.name, fontWeight = FontWeight.Medium, maxLines = 1)
+                            Text("${h.symbol} · ${h.exchange}", color = pal().mute, fontSize = 13.sp)
+                        }
+                    }
+                }
+                if (!searching && hits.isEmpty() && query.trim().length >= 2 && sym.isBlank())
+                    Text("No match", color = pal().mute, fontSize = 13.sp)
+                if (sym.isNotBlank()) Text("$sym · ${if (bse) "BSE" else "NSE"}", color = pal().accent, fontWeight = FontWeight.Medium)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Field(buy, { buy = it }, "Bought at ₹", Modifier.weight(1f))

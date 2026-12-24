@@ -13,6 +13,7 @@ data class Ipo(
     val qib: Double? = null, val nii: Double? = null, val retail: Double? = null, val overall: Double? = null,
     val gmp: Double? = null, val pe: Double? = null, val industryPe: Double? = null,
     val revenueGrowth: Double? = null, val profitGrowth: Double? = null, val freshShare: Double? = null, val sme: Boolean = false,
+    val symbol: String? = null,
 )
 
 data class Part(val name: String, val points: Int, val max: Int, val note: String)

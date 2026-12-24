@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +38,7 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,7 +68,10 @@ import com.stoploss.core.Mode
 import com.stoploss.core.currentGap
 import com.stoploss.core.fmt
 import com.stoploss.core.inr
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
@@ -75,6 +80,7 @@ sealed interface Screen {
     data object Home : Screen
     data class Stock(val id: Long) : Screen
     data class IpoView(val id: Long) : Screen
+    data class LiveIpo(val index: Int) : Screen
 }
 
 sealed interface Sheet {
@@ -88,6 +94,8 @@ private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 fun clock(ts: Long) = Market.now(ts).format(TIME)
 fun today() = Market.now(System.currentTimeMillis() / 1000).toLocalDate().toString()
 
+class LiveIpos(val list: List<com.stoploss.core.Ipo>? = null, val error: String? = null, val loading: Boolean = false)
+
 @Composable
 fun AppUi(act: MainActivity) {
     StopTheme {
@@ -95,9 +103,34 @@ fun AppUi(act: MainActivity) {
         var screen by remember { mutableStateOf<Screen>(Screen.Home) }
         var tab by rememberSaveable { mutableIntStateOf(0) }
         var sheet by remember { mutableStateOf<Sheet?>(null) }
+        var live by remember { mutableStateOf(LiveIpos()) }
+        var updating by remember { mutableStateOf<Float?>(null) }
         val snack = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+
+        // While the app is open, prices refresh every 20 seconds at any hour, so you always see the latest price.
+        LaunchedEffect(Unit) {
+            while (true) {
+                withContext(Dispatchers.IO) { runCatching { Checker.check(act) } }
+                delay(20_000)
+            }
+        }
+        LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Updater.check(act) } }
+
+        fun loadIpos() {
+            live = LiveIpos(live.list, null, true)
+            scope.launch {
+                val r = withContext(Dispatchers.IO) {
+                    val now = runCatching { com.stoploss.core.Nse.currentIpos() }
+                    val soon = runCatching { com.stoploss.core.Nse.upcomingIpos() }
+                    val list = (now.getOrNull().orEmpty() + soon.getOrNull().orEmpty()).distinctBy { it.name }
+                    if (now.isFailure && soon.isFailure) LiveIpos(null, "Couldn't load IPOs from NSE") else LiveIpos(list)
+                }
+                live = r
+            }
+        }
+        LaunchedEffect(tab) { if (tab == 1 && live.list == null && !live.loading) loadIpos() }
 
         fun removeStock(id: Long) {
             val sym = Store.item(id)?.symbol ?: return
@@ -109,19 +142,45 @@ fun AppUi(act: MainActivity) {
             Store.removeIpo(id); screen = Screen.Home
             scope.launch { if (snack.showSnackbar("Removed ${ipo.second.name}", "Undo") == SnackbarResult.ActionPerformed) Store.putIpo(id, ipo.second) }
         }
+        fun update() {
+            val u = st.update ?: return
+            if (!Updater.canInstall(act)) { Updater.allowInstalls(act); return }
+            updating = 0f
+            scope.launch {
+                val err = withContext(Dispatchers.IO) {
+                    runCatching { Updater.downloadAndInstall(act, u.second) { f -> updating = f } }.exceptionOrNull()
+                }
+                updating = null
+                if (err != null) snack.showSnackbar("Update failed. Try again.")
+            }
+        }
+        fun checkUpdate() {
+            scope.launch {
+                val err = withContext(Dispatchers.IO) { Updater.check(act) }
+                snack.showSnackbar(err ?: if (Store.state.value.update != null) "Update available" else "You're on the latest version")
+            }
+        }
 
         Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 when (val s = screen) {
-                    Screen.Home -> Home(st, tab, { tab = it }, act.batteryOk.value, act::askBattery,
+                    Screen.Home -> Home(st, tab, { tab = it }, act.batteryOk.value, act::askBattery, live, ::loadIpos,
+                        version = "Version ${Updater.versionName(act)}", updating = updating, onUpdate = ::update, onCheckUpdate = ::checkUpdate,
                         onAdd = { sheet = if (tab == 0) Sheet.EditStock(null) else Sheet.EditIpo(null) },
-                        onStock = { screen = Screen.Stock(it) }, onIpo = { screen = Screen.IpoView(it) })
+                        onStock = { screen = Screen.Stock(it) }, onIpo = { screen = Screen.IpoView(it) }, onLiveIpo = { screen = Screen.LiveIpo(it) })
                     is Screen.Stock -> st.items.firstOrNull { it.id == s.id }?.let { item ->
                         StockScreen(item, st, back = { screen = Screen.Home }, edit = { sheet = Sheet.EditStock(item.id) },
                             remove = { removeStock(item.id) })
                     } ?: run { screen = Screen.Home }
                     is Screen.IpoView -> st.ipos.firstOrNull { it.first == s.id }?.let { (id, ipo) ->
                         IpoScreen(ipo, back = { screen = Screen.Home }, edit = { sheet = Sheet.EditIpo(id) }, remove = { removeIpo(id) })
+                    } ?: run { screen = Screen.Home }
+                    is Screen.LiveIpo -> live.list?.getOrNull(s.index)?.let { ipo ->
+                        val saved = st.ipos.firstOrNull { it.second.name == ipo.name }
+                        IpoScreen(saved?.second ?: ipo, back = { screen = Screen.Home },
+                            edit = { if (saved != null) sheet = Sheet.EditIpo(saved.first) },
+                            remove = { if (saved != null) removeIpo(saved.first) },
+                            save = if (saved == null) ({ val id = Store.newId(); Store.putIpo(id, ipo); Watcher.start(act); screen = Screen.IpoView(id) }) else null)
                     } ?: run { screen = Screen.Home }
                 }
             }
@@ -160,7 +219,8 @@ fun toneOf(i: Item): Tone = when { i.pos.hit -> Tone.HIT; (i.pos.gapPct() ?: 99.
 @Composable
 fun Home(
     st: State, tab: Int, setTab: (Int) -> Unit, batteryOk: Boolean, askBattery: () -> Unit,
-    onAdd: () -> Unit, onStock: (Long) -> Unit, onIpo: (Long) -> Unit,
+    live: LiveIpos, reloadIpos: () -> Unit, version: String, updating: Float?, onUpdate: () -> Unit, onCheckUpdate: () -> Unit,
+    onAdd: () -> Unit, onStock: (Long) -> Unit, onIpo: (Long) -> Unit, onLiveIpo: (Int) -> Unit,
 ) {
     val p = pal()
     LazyColumn(Modifier.fillMaxSize()) {
@@ -176,13 +236,10 @@ fun Home(
                     }
                 }
             }
-            if (!batteryOk && st.items.isNotEmpty()) {
-                Row(Modifier.padding(20.dp, 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.soft).padding(16.dp, 8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    Text("Allow alerts in the background", Modifier.weight(1f), fontSize = 15.sp)
-                    TextButton(onClick = askBattery) { Text("Allow") }
-                }
+            st.update?.let { u ->
+                Card("New version ${u.first}", if (updating != null) "${(updating * 100).toInt()}%" else "Update", onUpdate)
             }
+            if (!batteryOk && st.items.isNotEmpty()) Card("Allow alerts in the background", "Allow", askBattery)
         }
         if (tab == 0) {
             val hits = st.items.count { it.pos.hit }
@@ -216,31 +273,74 @@ fun Home(
                     }
                 }
             }
-            item {
-                val last = st.lastCheck
-                Text(if (last != null) "Checked ${clock(last)}" else "", color = p.mute, fontSize = 13.sp, modifier = Modifier.padding(20.dp, 24.dp))
+            if (st.items.isNotEmpty()) item {
+                Row(Modifier.padding(20.dp, 24.dp, 20.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val last = st.lastCheck
+                    val open = Market.isOpen(System.currentTimeMillis() / 1000)
+                    Dot(if (st.problem != null) p.down else if (open) p.up else p.mute)
+                    Text(when {
+                        st.problem != null -> "Prices not loading"
+                        last == null -> "Getting prices"
+                        open -> "Live · ${clock(last)}"
+                        else -> "Market closed · ${clock(last)}"
+                    }, color = p.mute, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+                }
+                st.problem?.let { Text(it, color = p.mute, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 36.dp)) }
             }
         } else {
+            val savedNames = st.ipos.map { it.second.name }.toSet()
             item {
-                Text("${st.ipos.size} IPO${if (st.ipos.size == 1) "" else "s"}", fontSize = 40.sp, modifier = Modifier.padding(20.dp, 16.dp))
-            }
-            items(st.ipos, key = { "i${it.first}" }) { (id, ipo) ->
-                val ins = IpoScore.preListing(ipo)
-                Row(Modifier.fillMaxWidth().clickable { onIpo(id) }.padding(20.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(ipo.name)
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(ipo.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(ipoWhen(ipo), color = p.mute, fontSize = 14.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(ins.score?.toString() ?: "—", fontWeight = FontWeight.Medium)
-                        Text(RISK[ins.risk], color = riskColor(ins.risk), fontSize = 14.sp)
-                    }
+                Row(Modifier.padding(20.dp, 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("IPOs", fontSize = 40.sp, modifier = Modifier.weight(1f))
+                    TextButton(onClick = reloadIpos) { Text(if (live.loading) "Loading" else "Refresh") }
                 }
             }
-            if (st.ipos.isEmpty()) item { Text("Tap + to add an IPO", color = p.mute, modifier = Modifier.padding(20.dp)) }
+            live.error?.let { e -> item { Text(e, color = p.mute, modifier = Modifier.padding(horizontal = 20.dp)) } }
+            live.list?.let { list ->
+                if (list.isEmpty()) item { Text("No open or upcoming IPOs on NSE", color = p.mute, modifier = Modifier.padding(horizontal = 20.dp)) }
+                itemsIndexed(list, key = { i, it -> "l$i${it.name}" }) { i, ipo ->
+                    IpoRow(ipo, if (ipo.name in savedNames) "Saved" else null) { onLiveIpo(i) }
+                }
+            }
+            val mine = st.ipos.filter { live.list?.none { l -> l.name == it.second.name } ?: true }
+            if (mine.isNotEmpty()) {
+                item { Text("Saved", color = p.mute, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 4.dp)) }
+                items(mine, key = { "i${it.first}" }) { (id, ipo) -> IpoRow(ipo, null) { onIpo(id) } }
+            }
         }
-        item { Spacer(Modifier.height(48.dp)) }
+        item {
+            Row(Modifier.padding(20.dp, 32.dp, 20.dp, 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(version, color = p.mute, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = onCheckUpdate) { Text("Check for update", fontSize = 13.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+fun Card(text: String, action: String, onClick: () -> Unit) {
+    val p = pal()
+    Row(Modifier.padding(20.dp, 8.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.soft).padding(16.dp, 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), fontSize = 15.sp)
+        TextButton(onClick = onClick) { Text(action) }
+    }
+}
+
+@Composable
+fun IpoRow(ipo: com.stoploss.core.Ipo, tag: String?, onClick: () -> Unit) {
+    val p = pal()
+    val ins = IpoScore.preListing(ipo)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(20.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(ipo.name)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(ipo.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(ipoWhen(ipo), ipo.band, tag).joinToString(" · "), color = p.mute, fontSize = 14.sp, maxLines = 1)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(ins.score?.toString() ?: ipo.overall?.let { "${fmt(it)}×" } ?: "—", fontWeight = FontWeight.Medium)
+            Text(RISK[ins.risk], color = riskColor(ins.risk), fontSize = 14.sp)
+        }
     }
 }
 
@@ -328,7 +428,13 @@ fun StockScreen(i: Item, st: State, back: () -> Unit, edit: () -> Unit, remove: 
                     }
                 }
                 Text(price?.let { inr(it) } ?: "—", fontSize = 44.sp, modifier = Modifier.padding(top = 24.dp))
-                Text(pct(gain), color = if ((gain ?: 0.0) >= 0) p.up else p.down, fontSize = 15.sp)
+                val pc = i.prevClose
+                if (pc != null && price != null) {
+                    val d = price - pc
+                    Text("${if (d >= 0) "+" else "−"}${inr(abs(d))} (${"%.2f".format(abs(d) / pc * 100)}%) today",
+                        color = if (d >= 0) p.up else p.down, fontSize = 15.sp)
+                }
+                Text("${pct(gain)} since you bought", color = p.mute, fontSize = 14.sp)
                 Chart(i.history, lineColor)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tile("Stop", rupees(i.pos.stop), p.accent, Modifier.weight(1f))
@@ -410,7 +516,7 @@ fun InsightBlock(ins: Insight, label: String) {
 }
 
 @Composable
-fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, remove: () -> Unit) {
+fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, remove: () -> Unit, save: (() -> Unit)? = null) {
     val p = pal()
     val ins = IpoScore.preListing(ipo)
     val upper = ipo.band?.split('–', '-')?.lastOrNull()?.filter { it.isDigit() || it == '.' }?.toDoubleOrNull()
@@ -442,7 +548,9 @@ fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, re
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
-                Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (save != null) {
+                    Button(onClick = save, Modifier.fillMaxWidth().padding(top = 20.dp).height(48.dp)) { Text("Save and get date alerts") }
+                } else Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = edit, Modifier.weight(1f).height(48.dp)) { Text("Edit") }
                     OutlinedButton(onClick = remove, Modifier.weight(1f).height(48.dp)) { Text("Remove", color = p.down) }
                 }

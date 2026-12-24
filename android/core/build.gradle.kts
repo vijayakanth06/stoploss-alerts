@@ -3,6 +3,9 @@ plugins {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
+    // Android ships org.json itself; the JVM tests need the same library.
+    compileOnly("org.json:json:20240303")
+    testImplementation("org.json:json:20240303")
     testImplementation(kotlin("test"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.10.3")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")

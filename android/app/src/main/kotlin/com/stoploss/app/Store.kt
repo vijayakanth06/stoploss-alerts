@@ -24,6 +24,7 @@ data class Item(
     val live: Double? = null,
     val at: Long? = null,
     val source: String? = null,
+    val prevClose: Double? = null,
     val history: List<Triple<Long, Double, Double>> = emptyList(), // time, price, stop
 )
 
@@ -38,6 +39,8 @@ data class State(
     val sources: List<SourceState> = emptyList(),
     val lastCheck: Long? = null,
     val log: List<String> = emptyList(),
+    val problem: String? = null,
+    val update: Pair<Int, String>? = null, // newer build number and its download address
 )
 
 /** Everything the app keeps, saved as one JSON file. */
@@ -97,10 +100,12 @@ object Store {
         s.copy(alerts = (listOf(a) + s.alerts).take(50)) to a.id
     }
 
-    fun setStatus(sources: List<SourceState>, lastCheck: Long?, log: List<String>) = synchronized(lock) {
-        _state.value = _state.value.copy(sources = sources, lastCheck = lastCheck ?: _state.value.lastCheck,
-            log = (log + _state.value.log).take(8))
+    fun setStatus(sources: List<SourceState>, lastCheck: Long?, log: List<String>, problem: String?) = synchronized(lock) {
+        _state.value = _state.value.copy(sources = sources, lastCheck = if (problem == null) lastCheck else _state.value.lastCheck,
+            log = (log + _state.value.log).take(8), problem = problem)
     }
+
+    fun setUpdate(u: Pair<Int, String>?) = synchronized(lock) { _state.value = _state.value.copy(update = u) }
 
     fun setKv(k: String, v: String) = synchronized(lock) { kv[k] = v; save() }
 
@@ -146,7 +151,7 @@ object Store {
         val p = i.pos
         return JSONObject().put("id", i.id).put("symbol", i.symbol).put("exchange", i.exchange).put("name", i.name).put("auto", i.auto)
             .put("ipoIssue", i.ipoIssue ?: JSONObject.NULL).put("listedOn", i.listedOn ?: JSONObject.NULL)
-            .put("live", i.live ?: JSONObject.NULL).put("at", i.at ?: JSONObject.NULL).put("source", i.source ?: JSONObject.NULL)
+            .put("live", i.live ?: JSONObject.NULL).put("prevClose", i.prevClose ?: JSONObject.NULL).put("at", i.at ?: JSONObject.NULL).put("source", i.source ?: JSONObject.NULL)
             .put("history", JSONArray(i.history.takeLast(400).map { JSONArray(listOf(it.first, it.second, it.third)) }))
             .put("pos", JSONObject().put("buy", p.buy).put("qty", p.qty ?: JSONObject.NULL).put("high", p.high).put("stop", p.stop)
                 .put("hit", p.hit).put("warned", p.warned).put("targetHit", p.targetHit).put("notedStop", p.notedStop)
@@ -160,7 +165,7 @@ object Store {
             pj.optBoolean("hit"), pj.optBoolean("warned"), pj.optBoolean("targetHit"), pj.optDouble("notedStop", 0.0), pj.optD("lastPrice"))
         val h = j.optJSONArray("history")
         return Item(j.getLong("id"), sym, j.getString("exchange"), j.getString("name"), j.optBoolean("auto"), j.optD("ipoIssue"), j.optS("listedOn"),
-            pos, j.optD("live"), if (j.isNull("at")) null else j.optLong("at"), j.optS("source"),
+            pos, j.optD("live"), if (!j.has("at") || j.isNull("at")) null else j.optLong("at"), j.optS("source"), j.optD("prevClose"),
             if (h == null) emptyList() else (0 until h.length()).map { h.getJSONArray(it).let { a -> Triple(a.getLong(0), a.getDouble(1), a.getDouble(2)) } })
     }
 

@@ -109,3 +109,27 @@ class IpoTest {
         assertTrue(IpoScore.dateAlerts(i, "2026-12-25").isEmpty())
     }
 }
+
+class OnlineParseTest {
+    @Test fun search() {
+        val hits = Yahoo.parseSearch("""{"quotes":[
+          {"symbol":"RELIANCE.NS","shortname":"RELIANCE INDUSTRIES","longname":"Reliance Industries Limited","quoteType":"EQUITY","exchange":"NSI"},
+          {"symbol":"RELIANCE.BO","shortname":"RELIANCE INDS.","quoteType":"EQUITY","exchange":"BSE"},
+          {"symbol":"RIGD.IL","shortname":"RELIANCE GDR","quoteType":"EQUITY","exchange":"IOB"},
+          {"symbol":"0P0000XVZJ.BO","shortname":"Reliance fund","quoteType":"MUTUALFUND","exchange":"BSE"}]}""")
+        assertEquals(listOf(Yahoo.Hit("RELIANCE", "NSE", "Reliance Industries Limited"), Yahoo.Hit("RELIANCE", "BSE", "RELIANCE INDS.")), hits)
+    }
+    @Test fun prevClose() {
+        val q = Yahoo.parse("X", """{"meta":{"regularMarketPrice":110.0,"regularMarketTime":5,"chartPreviousClose":100.0}}""")
+        assertEquals(100.0, q.prevClose)
+    }
+    @Test fun nseIpos() {
+        val list = Nse.parseIpos("""[{"symbol":"NWFOODS","companyName":"Northwind Foods Limited","series":"EQ","issueStartDate":"22-Dec-2026",
+          "issueEndDate":"26-Dec-2026","issuePrice":"Rs.268 to Rs.282","noOfTime":"31.42"},
+          {"symbol":"TINY","companyName":"Tiny Tech Limited","series":"SME","issueStartDate":"29-Dec-2026","issueEndDate":"31-Dec-2026","issuePrice":"Rs.95","noOfTime":"-"}]""")
+        assertEquals(2, list.size)
+        assertEquals(Ipo("Northwind Foods Limited", "₹268–282", null, "2026-12-22", "2026-12-26", overall = 31.42, symbol = "NWFOODS"), list[0])
+        assertTrue(list[1].sme); assertEquals("₹95", list[1].band); assertNull(list[1].overall)
+        assertEquals(1, Nse.parseIpos("""{"data":[{"companyName":"A","issuePrice":"Rs 10 - 12"}]}""").size)
+    }
+}

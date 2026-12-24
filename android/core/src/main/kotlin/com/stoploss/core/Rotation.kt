@@ -3,7 +3,7 @@ package com.stoploss.core
 import kotlin.math.abs
 import kotlin.math.min
 
-data class Quote(val symbol: String, val price: Double, val ts: Long, val source: String)
+data class Quote(val symbol: String, val price: Double, val ts: Long, val source: String, val prevClose: Double? = null)
 open class SourceError(msg: String) : Exception(msg)
 class RateLimited(msg: String) : SourceError(msg)
 
@@ -53,6 +53,7 @@ class Rotator(val sources: List<Source>, private val clock: () -> Long = { Syste
     }
 
     fun next(): String = sources[i % sources.size].name
+    fun errors(): List<String> = health.filter { it.value.waitUntil > clock() }.map { it.value.lastError }
 }
 
 /** Drops old prices and holds big jumps until another source agrees (or the same one repeats them 3 times). */

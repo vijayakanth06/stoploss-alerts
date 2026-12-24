@@ -36,3 +36,15 @@ jobs:
           gh release create android-latest StopLoss-${{ github.run_number }}.apk \
             --title "Stop-loss app (build ${{ github.run_number }})" \
             --notes "Open this page on your phone, tap the .apk file, then Install. Each new build installs over the last one."
+      - name: Copy the APK to the public download repo for in-app updates
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::RELEASE_TOKEN secret not set, so in-app updates won't see this build"
+            exit 0
+          fi
+          gh release create build-${{ github.run_number }} StopLoss-${{ github.run_number }}.apk \
+            -R vijayakanth06/stoploss-app \
+            --title "Stop-loss app build ${{ github.run_number }}" \
+            --notes "Install from inside the app (Check for update), or tap the .apk below."

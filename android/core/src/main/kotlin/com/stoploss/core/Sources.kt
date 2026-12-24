@@ -1,5 +1,7 @@
 package com.stoploss.core
 
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.HttpURLConnection
@@ -36,10 +38,39 @@ object Yahoo : Source {
     fun parse(symbol: String, json: String): Quote {
         val price = num(json, "regularMarketPrice") ?: throw SourceError("Yahoo: no price for $symbol")
         val ts = num(json, "regularMarketTime") ?: throw SourceError("Yahoo: no time for $symbol")
-        return Quote(symbol, price, ts.toLong(), name)
+        return Quote(symbol, price, ts.toLong(), name, num(json, "chartPreviousClose") ?: num(json, "previousClose"))
+    }
+    private var host = "query1"
+    private fun get(path: String): String = try {
+        httpGet("https://$host.finance.yahoo.com$path", name = name)
+    } catch (e: SourceError) {
+        host = if (host == "query1") "query2" else "query1" // the other Yahoo host often answers when one refuses
+        httpGet("https://$host.finance.yahoo.com$path", name = name)
     }
     override fun fetch(symbol: String, exchange: String) =
-        parse(symbol, httpGet("https://query1.finance.yahoo.com/v8/finance/chart/${enc(ticker(symbol, exchange))}?interval=1m&range=1d", name = name))
+        parse(symbol, get("/v8/finance/chart/${enc(ticker(symbol, exchange))}?interval=1m&range=1d"))
+
+    data class Hit(val symbol: String, val exchange: String, val name: String)
+
+    /** Company name search, Indian listings only. */
+    fun parseSearch(json: String): List<Hit> {
+        val arr = JSONObject(json).optJSONArray("quotes") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val q = arr.optJSONObject(i) ?: return@mapNotNull null
+            val sym = q.optString("symbol")
+            val ex = when {
+                sym.endsWith(".NS") -> "NSE"
+                sym.endsWith(".BO") -> "BSE"
+                else -> return@mapNotNull null
+            }
+            val type = q.optString("quoteType")
+            if (type.isNotEmpty() && type != "EQUITY") return@mapNotNull null
+            val nm = q.optString("longname").ifBlank { q.optString("shortname") }.ifBlank { sym }
+            Hit(sym.substringBeforeLast('.'), ex, nm)
+        }.distinctBy { it.symbol + it.exchange }
+    }
+    fun search(text: String): List<Hit> =
+        parseSearch(get("/v1/finance/search?q=${enc(text)}&quotesCount=15&newsCount=0&listsCount=0"))
 
     fun parseDaily(json: String): List<Candle> {
         fun arr(k: String) = Regex("\"$k\"\\s*:\\s*\\[([^\\]]*)]").find(json)?.groupValues?.get(1)
@@ -66,14 +97,42 @@ object Nse : Source {
         val ts = LocalDateTime.parse(stamp, FMT).atZone(Market.IST).toEpochSecond()
         return Quote(symbol, price, ts, name)
     }
-    override fun fetch(symbol: String, exchange: String): Quote {
-        if (exchange != "NSE") throw SourceError("NSE: BSE symbols not covered")
+    fun api(path: String): String {
         java.net.CookieHandler.setDefault(cookies)
         val now = System.currentTimeMillis()
         if (now - warm > 600_000) { httpGet("https://www.nseindia.com/", mapOf("Accept" to "text/html"), name); warm = now }
-        return parse(symbol, httpGet("https://www.nseindia.com/api/quote-equity?symbol=${enc(symbol)}",
-            mapOf("Accept" to "application/json", "Referer" to "https://www.nseindia.com/"), name))
+        return httpGet("https://www.nseindia.com$path", mapOf("Accept" to "application/json", "Referer" to "https://www.nseindia.com/"), name)
     }
+    override fun fetch(symbol: String, exchange: String): Quote {
+        if (exchange != "NSE") throw SourceError("NSE: BSE symbols not covered")
+        return parse(symbol, api("/api/quote-equity?symbol=${enc(symbol)}"))
+    }
+
+    private val DAY = DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH)
+    private fun date(s: String?): String? = s?.trim()?.takeIf { it.isNotEmpty() }?.let {
+        runCatching { java.time.LocalDate.parse(it.split(" ")[0], DAY).toString() }.getOrNull()
+    }
+    private fun JSONObject.str(vararg keys: String): String? = keys.firstNotNullOfOrNull { k -> optString(k).trim().takeIf { it.isNotEmpty() && it != "null" && it != "-" } }
+
+    /** Open and upcoming IPOs from NSE's own IPO pages. Field names vary, so several are tried. */
+    fun parseIpos(json: String): List<Ipo> {
+        val t = json.trim()
+        val arr = if (t.startsWith("[")) JSONArray(t) else JSONObject(t).let { o -> o.optJSONArray("data") ?: o.optJSONArray("ipoData") ?: JSONArray() }
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val name = o.str("companyName", "company", "name") ?: return@mapNotNull null
+            val nums = Regex("[0-9]+(?:\\.[0-9]+)?").findAll(o.str("issuePrice", "priceBand", "price") ?: "").map { it.value }.toList()
+            val band = when (nums.size) { 0 -> null; 1 -> "₹${nums[0]}"; else -> "₹${nums[0]}–${nums[1]}" }
+            val series = (o.str("series", "issueType", "category") ?: "").uppercase()
+            Ipo(name = name, band = band, lot = o.str("lotSize", "marketLot", "bidLot")?.filter { it.isDigit() }?.toIntOrNull(),
+                openDate = date(o.str("issueStartDate", "startDate", "openDate")), closeDate = date(o.str("issueEndDate", "endDate", "closeDate")),
+                listingDate = date(o.str("listingDate")),
+                overall = o.str("noOfTime", "subscription", "timesSubscribed")?.toDoubleOrNull(),
+                sme = "SME" in series || o.optBoolean("isSme"), symbol = o.str("symbol"))
+        }
+    }
+    fun currentIpos(): List<Ipo> = parseIpos(api("/api/ipo-current-issue"))
+    fun upcomingIpos(): List<Ipo> = parseIpos(api("/api/all-upcoming-issues?category=ipo"))
 }
 
 object GoogleFinance : Source {
