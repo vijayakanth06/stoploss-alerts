@@ -94,7 +94,7 @@ private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 fun clock(ts: Long) = Market.now(ts).format(TIME)
 fun today() = Market.now(System.currentTimeMillis() / 1000).toLocalDate().toString()
 
-class LiveIpos(val list: List<com.stoploss.core.Ipo>? = null, val error: String? = null, val loading: Boolean = false)
+class LiveIpos(val list: List<com.stoploss.core.Ipo>? = null, val error: String? = null, val loading: Boolean = false, val at: Long? = null)
 
 @Composable
 fun AppUi(act: MainActivity) {
@@ -105,6 +105,7 @@ fun AppUi(act: MainActivity) {
         var sheet by remember { mutableStateOf<Sheet?>(null) }
         var live by remember { mutableStateOf(LiveIpos()) }
         var updating by remember { mutableStateOf<Float?>(null) }
+        var refreshing by remember { mutableStateOf(false) }
         val snack = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
@@ -119,19 +120,29 @@ fun AppUi(act: MainActivity) {
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Updater.check(act) } }
 
         fun loadIpos() {
-            live = LiveIpos(live.list, null, true)
+            live = LiveIpos(live.list, null, true, live.at)
             scope.launch {
                 val r = withContext(Dispatchers.IO) {
                     val now = runCatching { com.stoploss.core.Nse.currentIpos() }
                     val soon = runCatching { com.stoploss.core.Nse.upcomingIpos() }
                     val list = (now.getOrNull().orEmpty() + soon.getOrNull().orEmpty()).distinctBy { it.name }
-                    if (now.isFailure && soon.isFailure) LiveIpos(null, "Couldn't load IPOs from NSE") else LiveIpos(list)
+                    val err = (now.exceptionOrNull() ?: soon.exceptionOrNull())?.let { it.message ?: it.javaClass.simpleName }
+                    if (now.isFailure && soon.isFailure) LiveIpos(live.list, "Couldn't reach NSE: $err", false, live.at)
+                    else LiveIpos(list, null, false, System.currentTimeMillis() / 1000)
                 }
                 live = r
             }
         }
         LaunchedEffect(tab) { if (tab == 1 && live.list == null && !live.loading) loadIpos() }
 
+        fun refreshStocks() {
+            if (refreshing) return
+            refreshing = true
+            scope.launch {
+                withContext(Dispatchers.IO) { runCatching { Checker.check(act, minGap = 0) } }
+                refreshing = false
+            }
+        }
         fun removeStock(id: Long) {
             val sym = Store.item(id)?.symbol ?: return
             Store.remove(id); screen = Screen.Home
@@ -164,7 +175,7 @@ fun AppUi(act: MainActivity) {
         Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 when (val s = screen) {
-                    Screen.Home -> Home(st, tab, { tab = it }, act.batteryOk.value, act::askBattery, live, ::loadIpos,
+                    Screen.Home -> Home(st, tab, { tab = it }, act.batteryOk.value, act::askBattery, live, ::loadIpos, refreshing, ::refreshStocks,
                         version = "Version ${Updater.versionName(act)}", updating = updating, onUpdate = ::update, onCheckUpdate = ::checkUpdate,
                         onAdd = { sheet = if (tab == 0) Sheet.EditStock(null) else Sheet.EditIpo(null) },
                         onStock = { screen = Screen.Stock(it) }, onIpo = { screen = Screen.IpoView(it) }, onLiveIpo = { screen = Screen.LiveIpo(it) })
@@ -216,10 +227,24 @@ fun Dot(color: Color) = Box(Modifier.size(8.dp).clip(CircleShape).background(col
 enum class Tone { OK, WARN, HIT }
 fun toneOf(i: Item): Tone = when { i.pos.hit -> Tone.HIT; (i.pos.gapPct() ?: 99.0) < 1.5 -> Tone.WARN; else -> Tone.OK }
 
+/** One line saying how fresh the list is, with a Refresh button beside it. */
+@Composable
+fun StatusRow(color: Color, text: String, detail: String?, busy: Boolean, onRefresh: () -> Unit) {
+    val p = pal()
+    Column(Modifier.padding(start = 20.dp, end = 8.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(color)
+            Text(text, color = p.mute, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp).weight(1f))
+            TextButton(onClick = onRefresh, enabled = !busy) { Text(if (busy) "Refreshing" else "Refresh", fontSize = 13.sp) }
+        }
+        detail?.let { Text(it, color = p.mute, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 12.dp)) }
+    }
+}
+
 @Composable
 fun Home(
     st: State, tab: Int, setTab: (Int) -> Unit, batteryOk: Boolean, askBattery: () -> Unit,
-    live: LiveIpos, reloadIpos: () -> Unit, version: String, updating: Float?, onUpdate: () -> Unit, onCheckUpdate: () -> Unit,
+    live: LiveIpos, reloadIpos: () -> Unit, refreshing: Boolean, refreshStocks: () -> Unit, version: String, updating: Float?, onUpdate: () -> Unit, onCheckUpdate: () -> Unit,
     onAdd: () -> Unit, onStock: (Long) -> Unit, onIpo: (Long) -> Unit, onLiveIpo: (Int) -> Unit,
 ) {
     val p = pal()
@@ -258,6 +283,22 @@ fun Home(
                     }
                 }
             }
+            if (st.items.isNotEmpty()) item {
+                val last = st.lastCheck
+                val open = Market.isOpen(System.currentTimeMillis() / 1000)
+                StatusRow(
+                    color = if (refreshing) p.accent else if (st.problem != null) p.down else if (open) p.up else p.mute,
+                    text = when {
+                        refreshing -> "Refreshing prices"
+                        st.problem != null -> "Prices not loading"
+                        last == null -> "Getting prices"
+                        open -> "Live · updated ${clock(last)}"
+                        else -> "Market closed · updated ${clock(last)}"
+                    },
+                    detail = if (refreshing) null else st.problem,
+                    busy = refreshing, onRefresh = refreshStocks,
+                )
+            }
             items(st.items, key = { it.id }) { i -> StockRow(i) { onStock(i.id) } }
             val alerts = st.alerts.filter { it.kind != Kind.STOP_RAISED }.take(3)
             if (alerts.isNotEmpty()) {
@@ -273,29 +314,23 @@ fun Home(
                     }
                 }
             }
-            if (st.items.isNotEmpty()) item {
-                Row(Modifier.padding(20.dp, 24.dp, 20.dp, 0.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val last = st.lastCheck
-                    val open = Market.isOpen(System.currentTimeMillis() / 1000)
-                    Dot(if (st.problem != null) p.down else if (open) p.up else p.mute)
-                    Text(when {
-                        st.problem != null -> "Prices not loading"
-                        last == null -> "Getting prices"
-                        open -> "Live · ${clock(last)}"
-                        else -> "Market closed · ${clock(last)}"
-                    }, color = p.mute, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
-                }
-                st.problem?.let { Text(it, color = p.mute, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 36.dp)) }
-            }
         } else {
             val savedNames = st.ipos.map { it.second.name }.toSet()
             item {
-                Row(Modifier.padding(20.dp, 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("IPOs", fontSize = 40.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = reloadIpos) { Text(if (live.loading) "Loading" else "Refresh") }
-                }
+                Text("IPOs", fontSize = 40.sp, modifier = Modifier.padding(20.dp, 16.dp, 20.dp, 0.dp))
+                val at = live.at
+                StatusRow(
+                    color = if (live.loading) p.accent else if (live.error != null) p.down else if (at != null) p.up else p.mute,
+                    text = when {
+                        live.loading -> "Loading from NSE"
+                        live.error != null -> "IPOs not loading"
+                        at != null -> "From NSE · updated ${clock(at)}"
+                        else -> "Not loaded yet"
+                    },
+                    detail = if (live.loading) null else live.error,
+                    busy = live.loading, onRefresh = reloadIpos,
+                )
             }
-            live.error?.let { e -> item { Text(e, color = p.mute, modifier = Modifier.padding(horizontal = 20.dp)) } }
             live.list?.let { list ->
                 if (list.isEmpty()) item { Text("No open or upcoming IPOs on NSE", color = p.mute, modifier = Modifier.padding(horizontal = 20.dp)) }
                 itemsIndexed(list, key = { i, it -> "l$i${it.name}" }) { i, ipo ->
