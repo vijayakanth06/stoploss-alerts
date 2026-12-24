@@ -15,6 +15,7 @@ object Notify {
     const val ALERTS = "alerts"
     const val WATCHING = "watching"
     const val ONGOING_ID = 1
+    const val RESUME_ID = 2_000_001
 
     private fun open(ctx: Context) = PendingIntent.getActivity(
         ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
@@ -31,6 +32,29 @@ object Notify {
             .setContentIntent(open(ctx))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build()
+
+    fun appEnabled(ctx: Context) = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+
+    /** True when alerts can actually show: notifications allowed and the alerts channel not turned off. */
+    fun enabled(ctx: Context): Boolean {
+        if (!appEnabled(ctx)) return false
+        val ch = NotificationManagerCompat.from(ctx).getNotificationChannel(ALERTS) ?: return true
+        return ch.importance != android.app.NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Shown when the background check couldn't restart by itself at market open. */
+    fun resume(ctx: Context) {
+        if (!enabled(ctx)) return
+        val n = NotificationCompat.Builder(ctx, ALERTS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("Tap to resume price checks")
+            .setContentText("Your phone stopped the background check. Open the app to watch your stops again.")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(open(ctx))
+            .build()
+        try { NotificationManagerCompat.from(ctx).notify(RESUME_ID, n) } catch (_: SecurityException) {}
+    }
 
     fun alert(ctx: Context, id: Int, kind: Kind, title: String, body: String) {
         if (Build.VERSION.SDK_INT >= 33 &&

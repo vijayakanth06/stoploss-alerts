@@ -11,15 +11,33 @@ object Market {
     val IST: ZoneId = ZoneId.of("Asia/Kolkata")
     val OPEN: LocalTime = LocalTime.of(9, 15)
     val CLOSE: LocalTime = LocalTime.of(15, 30)
+    /** NSE equity holidays on weekdays, from NSE's published list for 2026 and 2027. Add each new year's list here. */
+    val HOLIDAYS: Set<LocalDate> = listOf(
+        "2026-12-25",
+        "2027-01-26", "2027-03-10", "2027-03-22", "2027-03-26", "2027-04-14", "2027-04-15",
+        "2027-04-19", "2027-05-17", "2027-06-16", "2027-10-29",
+    ).map(LocalDate::parse).toSet()
     fun now(epoch: Long): ZonedDateTime = Instant.ofEpochSecond(epoch).atZone(IST)
-    fun isTradingDay(d: LocalDate, holidays: Set<LocalDate> = emptySet()) =
+    fun isTradingDay(d: LocalDate, holidays: Set<LocalDate> = HOLIDAYS) =
         d.dayOfWeek != DayOfWeek.SATURDAY && d.dayOfWeek != DayOfWeek.SUNDAY && d !in holidays
-    fun isOpen(epoch: Long, holidays: Set<LocalDate> = emptySet()): Boolean {
+    fun isOpen(epoch: Long, holidays: Set<LocalDate> = HOLIDAYS): Boolean {
         val t = now(epoch)
         return isTradingDay(t.toLocalDate(), holidays) && !t.toLocalTime().isBefore(OPEN) && !t.toLocalTime().isAfter(CLOSE)
     }
+    /** The trading day [n] trading days after [d]. */
+    fun addTradingDays(d: LocalDate, n: Int, holidays: Set<LocalDate> = HOLIDAYS): LocalDate {
+        var x = d; var left = n
+        while (left > 0) { x = x.plusDays(1); if (isTradingDay(x, holidays)) left-- }
+        return x
+    }
+    /** True in the few minutes after 3:30 PM on a trading day, when the day's last candle can be judged. */
+    fun justClosed(epoch: Long, holidays: Set<LocalDate> = HOLIDAYS): Boolean {
+        val t = now(epoch)
+        val close = t.toLocalDate().atTime(CLOSE).atZone(IST).toEpochSecond()
+        return isTradingDay(t.toLocalDate(), holidays) && epoch > close && epoch <= close + 6 * 60
+    }
     /** Epoch seconds of the next market open at or after [epoch]. */
-    fun nextOpen(epoch: Long, holidays: Set<LocalDate> = emptySet()): Long {
+    fun nextOpen(epoch: Long, holidays: Set<LocalDate> = HOLIDAYS): Long {
         var d = now(epoch).toLocalDate()
         repeat(15) {
             val open = d.atTime(OPEN).atZone(IST).toEpochSecond()

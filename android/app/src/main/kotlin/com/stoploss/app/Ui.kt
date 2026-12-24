@@ -47,6 +47,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalUriHandler
+import com.stoploss.core.IpoTimeline
+import com.stoploss.core.holdFromDaily
+import com.stoploss.core.plainError
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,11 +84,11 @@ sealed interface Screen {
     data object Home : Screen
     data class Stock(val id: Long) : Screen
     data class IpoView(val id: Long) : Screen
-    data class LiveIpo(val index: Int) : Screen
+    data class LiveIpo(val ipo: com.stoploss.core.Ipo) : Screen
 }
 
 sealed interface Sheet {
-    data class EditStock(val id: Long?) : Sheet
+    data class EditStock(val id: Long?, val from: com.stoploss.core.Ipo? = null) : Sheet
     data class EditIpo(val id: Long?) : Sheet
 }
 
@@ -94,7 +98,10 @@ private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 fun clock(ts: Long) = Market.now(ts).format(TIME)
 fun today() = Market.now(System.currentTimeMillis() / 1000).toLocalDate().toString()
 
-class LiveIpos(val list: List<com.stoploss.core.Ipo>? = null, val error: String? = null, val loading: Boolean = false, val at: Long? = null)
+class LiveIpos(
+    val list: List<com.stoploss.core.Ipo>? = null, val error: String? = null, val loading: Boolean = false, val at: Long? = null,
+    val recent: List<com.stoploss.core.Ipo> = emptyList(), val partial: Boolean = false,
+)
 
 @Composable
 fun AppUi(act: MainActivity) {
@@ -120,15 +127,19 @@ fun AppUi(act: MainActivity) {
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Updater.check(act) } }
 
         fun loadIpos() {
-            live = LiveIpos(live.list, null, true, live.at)
+            live = LiveIpos(live.list, null, true, live.at, live.recent)
             scope.launch {
                 val r = withContext(Dispatchers.IO) {
                     val now = runCatching { com.stoploss.core.Nse.currentIpos() }
                     val soon = runCatching { com.stoploss.core.Nse.upcomingIpos() }
-                    val list = (now.getOrNull().orEmpty() + soon.getOrNull().orEmpty()).distinctBy { it.name }
-                    val err = (now.exceptionOrNull() ?: soon.exceptionOrNull())?.let { it.message ?: it.javaClass.simpleName }
-                    if (now.isFailure && soon.isFailure) LiveIpos(live.list, "Couldn't reach NSE: $err", false, live.at)
-                    else LiveIpos(list, null, false, System.currentTimeMillis() / 1000)
+                    val past = runCatching { com.stoploss.core.Nse.pastIpos() }
+                    val list = (now.getOrNull().orEmpty() + soon.getOrNull().orEmpty()).distinctBy { it.name }.map { IpoTimeline.filled(it) }
+                    val day = java.time.LocalDate.parse(today())
+                    val recent = past.getOrNull().orEmpty().filter { (IpoTimeline.daysListed(it, day) ?: 99) <= 30 }
+                        .sortedByDescending { it.listingDate }.distinctBy { it.name }.take(15)
+                    val err = (now.exceptionOrNull() ?: soon.exceptionOrNull())?.let { e -> plainError(e.message ?: e.javaClass.simpleName)?.replace("Price sites", "NSE") }
+                    if (now.isFailure && soon.isFailure) LiveIpos(live.list, err, false, live.at, recent.ifEmpty { live.recent })
+                    else LiveIpos(list, null, false, System.currentTimeMillis() / 1000, recent.ifEmpty { live.recent }, now.isFailure || soon.isFailure)
                 }
                 live = r
             }
@@ -175,7 +186,7 @@ fun AppUi(act: MainActivity) {
         Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
             Box(Modifier.fillMaxSize().padding(pad)) {
                 when (val s = screen) {
-                    Screen.Home -> Home(st, tab, { tab = it }, act.batteryOk.value, act::askBattery, live, ::loadIpos, refreshing, ::refreshStocks,
+                    Screen.Home -> Home(st, tab, { tab = it }, act.batteryOk.value, act::askBattery, act.notifyOk.value, act::askNotifications, live, ::loadIpos, refreshing, ::refreshStocks,
                         version = "Version ${Updater.versionName(act)}", updating = updating, onUpdate = ::update, onCheckUpdate = ::checkUpdate,
                         onAdd = { sheet = if (tab == 0) Sheet.EditStock(null) else Sheet.EditIpo(null) },
                         onStock = { screen = Screen.Stock(it) }, onIpo = { screen = Screen.IpoView(it) }, onLiveIpo = { screen = Screen.LiveIpo(it) })
@@ -184,20 +195,22 @@ fun AppUi(act: MainActivity) {
                             remove = { removeStock(item.id) })
                     } ?: run { screen = Screen.Home }
                     is Screen.IpoView -> st.ipos.firstOrNull { it.first == s.id }?.let { (id, ipo) ->
-                        IpoScreen(ipo, back = { screen = Screen.Home }, edit = { sheet = Sheet.EditIpo(id) }, remove = { removeIpo(id) })
+                        IpoScreen(ipo, back = { screen = Screen.Home }, edit = { sheet = Sheet.EditIpo(id) }, remove = { removeIpo(id) },
+                            watch = { sheet = Sheet.EditStock(null, ipo) })
                     } ?: run { screen = Screen.Home }
-                    is Screen.LiveIpo -> live.list?.getOrNull(s.index)?.let { ipo ->
+                    is Screen.LiveIpo -> s.ipo.let { ipo ->
                         val saved = st.ipos.firstOrNull { it.second.name == ipo.name }
                         IpoScreen(saved?.second ?: ipo, back = { screen = Screen.Home },
                             edit = { if (saved != null) sheet = Sheet.EditIpo(saved.first) },
                             remove = { if (saved != null) removeIpo(saved.first) },
-                            save = if (saved == null) ({ val id = Store.newId(); Store.putIpo(id, ipo); Watcher.start(act); screen = Screen.IpoView(id) }) else null)
-                    } ?: run { screen = Screen.Home }
+                            save = if (saved == null) ({ val id = Store.newId(); Store.putIpo(id, IpoTimeline.filled(ipo)); Watcher.start(act); screen = Screen.IpoView(id) }) else null,
+                            watch = { sheet = Sheet.EditStock(null, ipo) })
+                    }
                 }
             }
         }
         when (val sh = sheet) {
-            is Sheet.EditStock -> StockSheet(act, sh.id) { sheet = null }
+            is Sheet.EditStock -> StockSheet(act, sh.id, sh.from) { sheet = null }
             is Sheet.EditIpo -> IpoSheet(sh.id) { sheet = null }
             null -> {}
         }
@@ -227,6 +240,11 @@ fun Dot(color: Color) = Box(Modifier.size(8.dp).clip(CircleShape).background(col
 enum class Tone { OK, WARN, HIT }
 fun toneOf(i: Item): Tone = when { i.pos.hit -> Tone.HIT; (i.pos.gapPct() ?: 99.0) < 1.5 -> Tone.WARN; else -> Tone.OK }
 
+@Composable
+fun Section(title: String) = Text(title, color = pal().mute, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 24.dp, bottom = 4.dp))
+
+fun niceDate(s: String) = runCatching { java.time.LocalDate.parse(s).format(DateTimeFormatter.ofPattern("EEE, d MMM", Locale.ENGLISH)) }.getOrDefault(s)
+
 /** One line saying how fresh the list is, with a Refresh button beside it. */
 @Composable
 fun StatusRow(color: Color, text: String, detail: String?, busy: Boolean, onRefresh: () -> Unit) {
@@ -243,9 +261,9 @@ fun StatusRow(color: Color, text: String, detail: String?, busy: Boolean, onRefr
 
 @Composable
 fun Home(
-    st: State, tab: Int, setTab: (Int) -> Unit, batteryOk: Boolean, askBattery: () -> Unit,
+    st: State, tab: Int, setTab: (Int) -> Unit, batteryOk: Boolean, askBattery: () -> Unit, notifyOk: Boolean, askNotify: () -> Unit,
     live: LiveIpos, reloadIpos: () -> Unit, refreshing: Boolean, refreshStocks: () -> Unit, version: String, updating: Float?, onUpdate: () -> Unit, onCheckUpdate: () -> Unit,
-    onAdd: () -> Unit, onStock: (Long) -> Unit, onIpo: (Long) -> Unit, onLiveIpo: (Int) -> Unit,
+    onAdd: () -> Unit, onStock: (Long) -> Unit, onIpo: (Long) -> Unit, onLiveIpo: (com.stoploss.core.Ipo) -> Unit,
 ) {
     val p = pal()
     LazyColumn(Modifier.fillMaxSize()) {
@@ -264,6 +282,7 @@ fun Home(
             st.update?.let { u ->
                 Card("New version ${u.first}", if (updating != null) "${(updating * 100).toInt()}%" else "Update", onUpdate)
             }
+            if (!notifyOk) Card("Notifications are off, so alerts can't reach you", "Turn on", askNotify)
             if (!batteryOk && st.items.isNotEmpty()) Card("Allow alerts in the background", "Allow", askBattery)
         }
         if (tab == 0) {
@@ -284,18 +303,22 @@ fun Home(
                 }
             }
             if (st.items.isNotEmpty()) item {
-                val last = st.lastCheck
-                val open = Market.isOpen(System.currentTimeMillis() / 1000)
+                val nowS = System.currentTimeMillis() / 1000
+                val newest = st.items.mapNotNull { it.at }.maxOrNull()   // time of the newest price, not of the last ask
+                val open = Market.isOpen(nowS)
+                val late = open && newest != null && nowS - newest > 15 * 60
                 StatusRow(
-                    color = if (refreshing) p.accent else if (st.problem != null) p.down else if (open) p.up else p.mute,
+                    color = if (refreshing) p.accent else if (st.problem != null || late) p.down else if (open) p.up else p.mute,
                     text = when {
                         refreshing -> "Refreshing prices"
-                        st.problem != null -> "Prices not loading"
-                        last == null -> "Getting prices"
-                        open -> "Live · updated ${clock(last)}"
-                        else -> "Market closed · updated ${clock(last)}"
+                        st.problem != null && newest == null -> "Prices not loading"
+                        st.problem != null -> "Prices not loading · last price ${clock(newest!!)}"
+                        newest == null -> "Getting prices"
+                        late -> "Prices delayed · last price ${clock(newest)}"
+                        open -> "Live · price at ${clock(newest)}"
+                        else -> "Market closed · last price ${clock(newest)}"
                     },
-                    detail = if (refreshing) null else st.problem,
+                    detail = if (refreshing) null else plainError(st.problem),
                     busy = refreshing, onRefresh = refreshStocks,
                 )
             }
@@ -327,15 +350,19 @@ fun Home(
                         at != null -> "From NSE · updated ${clock(at)}"
                         else -> "Not loaded yet"
                     },
-                    detail = if (live.loading) null else live.error,
+                    detail = if (live.loading) null else live.error ?: if (live.partial) "Only part of NSE's list loaded" else null,
                     busy = live.loading, onRefresh = reloadIpos,
                 )
             }
             live.list?.let { list ->
                 if (list.isEmpty()) item { Text("No open or upcoming IPOs on NSE", color = p.mute, modifier = Modifier.padding(horizontal = 20.dp)) }
-                itemsIndexed(list, key = { i, it -> "l$i${it.name}" }) { i, ipo ->
-                    IpoRow(ipo, if (ipo.name in savedNames) "Saved" else null) { onLiveIpo(i) }
+                itemsIndexed(list, key = { i, it -> "l$i${it.name}" }) { _, ipo ->
+                    IpoRow(ipo, if (ipo.name in savedNames) "Saved" else null) { onLiveIpo(ipo) }
                 }
+            }
+            if (live.recent.isNotEmpty()) {
+                item { Text("Recently listed", color = p.mute, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 4.dp)) }
+                itemsIndexed(live.recent, key = { i, it -> "r$i${it.name}" }) { _, ipo -> IpoRow(ipo, ipo.symbol) { onLiveIpo(ipo) } }
             }
             val mine = st.ipos.filter { live.list?.none { l -> l.name == it.second.name } ?: true }
             if (mine.isNotEmpty()) {
@@ -499,7 +526,11 @@ fun StockScreen(i: Item, st: State, back: () -> Unit, edit: () -> Unit, remove: 
                 if (i.ipoIssue != null) {
                     val days = runCatching { java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(i.listedOn), java.time.LocalDate.parse(today())).toInt() }.getOrDefault(0)
                     HorizontalDivider(Modifier.padding(top = 28.dp), color = p.line)
-                    InsightBlock(IpoScore.hold(i.history.map { it.second }, i.ipoIssue, i.pos.high, days), "Hold score")
+                    var daily by remember(i.symbol) { mutableStateOf<List<com.stoploss.core.Candle>?>(null) }
+                    LaunchedEffect(i.symbol) {
+                        daily = withContext(Dispatchers.IO) { runCatching { com.stoploss.core.Yahoo.daily(i.symbol, i.exchange) }.getOrDefault(emptyList()) }
+                    }
+                    InsightBlock(IpoScore.holdFromDaily(daily.orEmpty(), price, i.ipoIssue, days), "Hold score")
                 }
                 Text(i.at?.let { "${clock(it)} · ${i.source}" } ?: "", color = p.mute, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp))
             }
@@ -551,7 +582,13 @@ fun InsightBlock(ins: Insight, label: String) {
 }
 
 @Composable
-fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, remove: () -> Unit, save: (() -> Unit)? = null) {
+fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, remove: () -> Unit, save: (() -> Unit)? = null, watch: (() -> Unit)? = null) {
+    val uri = LocalUriHandler.current
+    val t = today()
+    val steps = IpoTimeline.of(ipo)
+    val allotDay = steps.firstOrNull { it.name == "Allotment" }?.date
+    val listDay = steps.firstOrNull { it.name == "Listing" }?.date
+    val listed = listDay != null && listDay <= t && ipo.listingDate != null
     val p = pal()
     val ins = IpoScore.preListing(ipo)
     val upper = ipo.band?.split('–', '-')?.lastOrNull()?.filter { it.isDigit() || it == '.' }?.toDoubleOrNull()
@@ -562,8 +599,6 @@ fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, re
         ipo.qib?.let { "QIB" to "${fmt(it)}×" },
         ipo.retail?.let { "Retail" to "${fmt(it)}×" },
         ipo.gmp?.let { "GMP" to "${fmt(it)}%" },
-        ipo.openDate?.let { "Opens" to it }, ipo.closeDate?.let { "Closes" to it },
-        ipo.allotmentDate?.let { "Allotment" to it }, ipo.listingDate?.let { "Listing" to it },
     )
     LazyColumn(Modifier.fillMaxSize()) {
         item {
@@ -583,8 +618,40 @@ fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, re
                         if (row.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
+                if (steps.isNotEmpty()) {
+                    Section("Dates")
+                    steps.forEach { st ->
+                        Row(Modifier.padding(vertical = 6.dp)) {
+                            Dot(if (st.date <= t) p.up else p.soft)
+                            Text(st.name, Modifier.weight(1f).padding(start = 12.dp), fontSize = 15.sp)
+                            Text(niceDate(st.date) + if (st.expected) " (expected)" else "", color = p.mute, fontSize = 15.sp)
+                        }
+                    }
+                }
+                if (allotDay != null && allotDay <= t && !listed || (listDay != null && listDay <= t && ipo.listingDate != null && (IpoTimeline.daysListed(ipo, java.time.LocalDate.parse(t)) ?: 99) <= 7)) {
+                    Section("Check allotment")
+                    Text("Opens the official page, where you enter your PAN", color = p.mute, fontSize = 13.sp)
+                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IpoTimeline.ALLOTMENT_PAGES.take(2).forEach { (n, u) -> OutlinedButton(onClick = { uri.openUri(u) }, Modifier.weight(1f)) { Text(n) } }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IpoTimeline.ALLOTMENT_PAGES.drop(2).forEach { (n, u) -> OutlinedButton(onClick = { uri.openUri(u) }, Modifier.weight(1f)) { Text(n, maxLines = 1) } }
+                    }
+                }
+                if (listDay != null && listDay >= t) {
+                    Section(if (listDay == t) "Listing today" else "Listing day ${niceDate(listDay)}")
+                    IpoTimeline.LISTING_DAY.forEach { (time, what) ->
+                        Row(Modifier.padding(vertical = 5.dp)) {
+                            Text(time, Modifier.width(132.dp), color = p.mute, fontSize = 14.sp)
+                            Text(what, fontSize = 15.sp)
+                        }
+                    }
+                }
+                if (listed && ipo.symbol != null && watch != null) {
+                    Button(onClick = watch, Modifier.fillMaxWidth().padding(top = 20.dp).height(48.dp)) { Text("Watch with a stop-loss") }
+                }
                 if (save != null) {
-                    Button(onClick = save, Modifier.fillMaxWidth().padding(top = 20.dp).height(48.dp)) { Text("Save and get date alerts") }
+                    if (!listed) Button(onClick = save, Modifier.fillMaxWidth().padding(top = 20.dp).height(48.dp)) { Text("Save and get date alerts") }
                 } else Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = edit, Modifier.weight(1f).height(48.dp)) { Text("Edit") }
                     OutlinedButton(onClick = remove, Modifier.weight(1f).height(48.dp)) { Text("Remove", color = p.down) }

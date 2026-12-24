@@ -142,7 +142,7 @@ object Store {
 
     private fun ruleFrom(j: JSONObject): Rule {
         val t = j.optJSONArray("tiers")
-        return Rule(j.getDouble("stopPct"), Mode.valueOf(j.getString("mode")), j.optD("targetPct"), j.optD("breakevenPct"),
+        return Rule(j.getDouble("stopPct"), Mode.valueOf(j.getString("mode")), j.optD("targetPct")?.takeIf { it > 0 }, j.optD("breakevenPct")?.takeIf { it > 0 },
             if (t == null) emptyList() else (0 until t.length()).map { t.getJSONArray(it).let { p -> p.getDouble(0) to p.getDouble(1) } },
             closeOnly = j.optBoolean("closeOnly"))
     }

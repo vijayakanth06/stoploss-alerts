@@ -14,6 +14,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.stoploss.core.Advisor
 import com.stoploss.core.IpoScore
+import com.stoploss.core.IpoTimeline
+import com.stoploss.core.Nse
 import com.stoploss.core.Kind
 import com.stoploss.core.Market
 import com.stoploss.core.Rule
@@ -39,9 +41,10 @@ import java.util.Locale
 class Watcher : Service() {
     companion object {
         const val TICK_MS = 20_000L
-        fun start(ctx: Context) {
-            if (Store.state.value.items.isEmpty() && Store.state.value.ipos.isEmpty()) return
-            try { ContextCompat.startForegroundService(ctx, Intent(ctx, Watcher::class.java)) } catch (_: Exception) {}
+        /** Starts the background check. Returns false if the phone refused, for example from the background on Android 12+. */
+        fun start(ctx: Context): Boolean {
+            if (Store.state.value.items.isEmpty() && Store.state.value.ipos.isEmpty()) return true
+            return try { ContextCompat.startForegroundService(ctx, Intent(ctx, Watcher::class.java)); true } catch (_: Exception) { false }
         }
         private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
         private val DAY = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.ENGLISH)
@@ -74,7 +77,7 @@ class Watcher : Service() {
         while (scope.isActive) {
             val t = now()
             runCatching { daily(t) }
-            val open = Market.isOpen(t)
+            val open = Market.isOpen(t) || Market.justClosed(t) // one more look just after 3:30 PM for the day's last candle
             val count = Store.state.value.items.count { !it.pos.hit }
             if (open && count > 0) {
                 holdWake()
@@ -116,7 +119,12 @@ class Watcher : Service() {
     private fun scheduleWake(at: Long) {
         val am = getSystemService(AlarmManager::class.java)
         val pi = PendingIntent.getBroadcast(this, 1, Intent(this, Wake::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at * 1000, pi)
+        // An exact alarm lets the app restart its background check at the open; without it, Android 12+ may refuse.
+        val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
+        try {
+            if (exact) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at * 1000, pi)
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at * 1000, pi)
+        } catch (_: SecurityException) { am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at * 1000, pi) }
     }
 
     private fun alert(kind: Kind, title: String, body: String, t: Long) = Checker.alert(this, kind, title, body, t)
@@ -128,7 +136,8 @@ class Watcher : Service() {
         val trading = Market.isTradingDay(d.toLocalDate())
         if (d.hour >= 9 && Store.kv["morning"] != today) {
             Store.setKv("morning", today)
-            for ((_, i) in Store.state.value.ipos) for ((title, body) in IpoScore.dateAlerts(i, today)) alert(Kind.IPO, title, body, t)
+            for ((_, i) in Store.state.value.ipos) for ((title, body) in IpoScore.dateAlerts(IpoTimeline.filled(i), today)) alert(Kind.IPO, title, body, t)
+            newIpos(t)
             if (trading) refreshAuto()
         }
         if (trading && (d.hour > 15 || (d.hour == 15 && d.minute >= 35)) && Store.kv["summary"] != today) {
@@ -142,6 +151,18 @@ class Watcher : Service() {
                 alert(Kind.SUMMARY, "Today's close", body, t)
             }
         }
+    }
+
+    /** Tells you once about each new IPO that NSE lists as open or upcoming. The first run only learns the current list. */
+    private fun newIpos(t: Long) {
+        val found = runCatching { Nse.currentIpos() + Nse.upcomingIpos() }.getOrNull() ?: return
+        val seen = Store.kv["seenIpos"]?.split("\n")?.toSet()
+        val fresh = found.distinctBy { it.name }.filter { seen != null && it.name !in seen }
+        for (i in fresh.take(5)) {
+            val f = IpoTimeline.filled(i)
+            alert(Kind.IPO, "New IPO: ${i.name}", listOfNotNull(f.openDate?.let { "Opens $it" }, f.closeDate?.let { "closes $it" }, i.band, if (i.sme) "SME" else null).joinToString(" · "), t)
+        }
+        Store.setKv("seenIpos", ((seen ?: emptySet()) + found.map { it.name }).toList().takeLast(300).joinToString("\n"))
     }
 
     private fun refreshAuto() {
@@ -159,9 +180,9 @@ class Watcher : Service() {
 }
 
 class Wake : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Watcher.start(context)
+    override fun onReceive(context: Context, intent: Intent) { if (!Watcher.start(context)) Notify.resume(context) }
 }
 
 class Boot : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Watcher.start(context)
+    override fun onReceive(context: Context, intent: Intent) { if (!Watcher.start(context)) Notify.resume(context) }
 }

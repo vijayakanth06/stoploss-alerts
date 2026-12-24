@@ -19,6 +19,9 @@ data class Rule(
 ) {
     init {
         require(stopPct > 0 && stopPct < 100) { "Stop must be between 0 and 100%" }
+        require(targetPct == null || targetPct > 0) { "Profit target must be above 0%" }
+        require(breakevenPct == null || breakevenPct > 0) { "Break-even must be above 0%" }
+        require(nearPct > 0) { "Warning gap must be above 0%" }
         tiers.forEach { require(it.first > 0 && it.second > 0 && it.second < 100) { "Check the tighter stop values" } }
     }
     val sortedTiers get() = tiers.sortedBy { it.first }
@@ -94,6 +97,7 @@ fun inr(x: Double): String {
 
 /** Feed one accepted price. Returns the events it caused. */
 fun update(p: Position, price: Double): List<Event> {
+    if (!(price > 0) || price.isInfinite()) return emptyList()
     if (p.hit) return emptyList()
     p.lastPrice = price
     val out = mutableListOf<Event>()

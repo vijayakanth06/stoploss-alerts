@@ -85,3 +85,64 @@ object IpoScore {
         if (i.listingDate == today) add("${i.name} lists today" to "Add it to watch with a stop")
     }
 }
+
+/** One date in an IPO's life. [expected] means worked out from SEBI's T+3 timetable, not given by NSE. */
+data class Step(val name: String, val date: String, val expected: Boolean)
+
+object IpoTimeline {
+    /** Opens, closes, allotment (T+1), shares in demat and refunds (T+2), listing (T+3), where T is the closing day. */
+    fun of(i: Ipo, holidays: Set<java.time.LocalDate> = Market.HOLIDAYS): List<Step> = buildList {
+        i.openDate?.let { add(Step("Opens", it, false)) }
+        val close = i.closeDate ?: return@buildList
+        add(Step("Closes", close, false))
+        val t = runCatching { java.time.LocalDate.parse(close) }.getOrNull() ?: return@buildList
+        fun day(n: Int) = Market.addTradingDays(t, n, holidays).toString()
+        add(i.allotmentDate?.let { Step("Allotment", it, false) } ?: Step("Allotment", day(1), true))
+        add(Step("Shares in demat, refunds", day(2), true))
+        add(i.listingDate?.let { Step("Listing", it, false) } ?: Step("Listing", day(3), true))
+    }
+
+    /** The IPO with allotment and listing dates filled in from the timetable where NSE didn't give them. */
+    fun filled(i: Ipo, holidays: Set<java.time.LocalDate> = Market.HOLIDAYS): Ipo {
+        val steps = of(i, holidays)
+        return i.copy(allotmentDate = i.allotmentDate ?: steps.firstOrNull { it.name == "Allotment" }?.date,
+            listingDate = i.listingDate ?: steps.firstOrNull { it.name == "Listing" }?.date)
+    }
+
+    /** Official pages where you type your PAN or application number to see if you got shares. */
+    val ALLOTMENT_PAGES = listOf(
+        "BSE" to "https://www.bseindia.com/investors/appli_check",
+        "NSE" to "https://www.nseindia.com/invest/check-trades-bids-verify-ipo-bids",
+        "KFin Technologies" to "https://ipostatus.kfintech.com/",
+        "MUFG Intime" to "https://in.mpms.mufg.com/Initial_Offer/public-issues.html",
+    )
+
+    /** Listing-day auction on NSE and BSE (special pre-open session). */
+    val LISTING_DAY = listOf(
+        "9:00 to 9:45 AM" to "Auction: limit orders only",
+        "9:45 to 9:55 AM" to "Opening price is set",
+        "10:00 AM" to "Normal trading starts",
+    )
+
+    /** Days since listing, or null if not listed yet or no date. */
+    fun daysListed(i: Ipo, today: java.time.LocalDate): Long? =
+        i.listingDate?.let { runCatching { java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(it), today) }.getOrNull() }?.takeIf { it >= 0 }
+}
+
+/** Hold score from daily closes (plus today's price), so Trend and Steadiness mean days, not seconds. */
+fun IpoScore.holdFromDaily(daily: List<Candle>, live: Double?, issue: Double, daysListed: Int): Insight {
+    val closes = daily.map { it.close }.filter { it > 0 } + listOfNotNull(live?.takeIf { it > 0 })
+    val high = (daily.map { it.high } + listOfNotNull(live)).maxOrNull() ?: 0.0
+    return hold(closes, issue, high, daysListed)
+}
+
+/** Plain words for a price source error, for the status line. */
+fun plainError(raw: String?): String? {
+    val r = raw?.lowercase() ?: return null
+    return when {
+        "429" in r || "403" in r || "rate" in r || "busy" in r -> "Price sites are limiting requests. Trying again shortly."
+        "unknownhost" in r || "unable to resolve" in r || "no address" in r || "network is unreachable" in r -> "No internet connection"
+        "timeout" in r || "timed out" in r -> "Price sites are slow to answer"
+        else -> "Price sites didn't answer. Trying again."
+    }
+}

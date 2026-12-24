@@ -121,18 +121,21 @@ object Nse : Source {
         return (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val name = o.str("companyName", "company", "name") ?: return@mapNotNull null
-            val nums = Regex("[0-9]+(?:\\.[0-9]+)?").findAll(o.str("issuePrice", "priceBand", "price") ?: "").map { it.value }.toList()
+            val bandText = (o.str("issuePrice", "priceBand", "price") ?: "").replace(Regex("(?<=\\d),(?=\\d)"), "")
+            val nums = Regex("[0-9]+(?:\\.[0-9]+)?").findAll(bandText).map { it.value }.toList()
             val band = when (nums.size) { 0 -> null; 1 -> "₹${nums[0]}"; else -> "₹${nums[0]}–${nums[1]}" }
             val series = (o.str("series", "issueType", "category") ?: "").uppercase()
             Ipo(name = name, band = band, lot = o.str("lotSize", "marketLot", "bidLot")?.filter { it.isDigit() }?.toIntOrNull(),
                 openDate = date(o.str("issueStartDate", "startDate", "openDate")), closeDate = date(o.str("issueEndDate", "endDate", "closeDate")),
-                listingDate = date(o.str("listingDate")),
-                overall = o.str("noOfTime", "subscription", "timesSubscribed")?.toDoubleOrNull(),
+                listingDate = date(o.str("listingDate", "listing_date", "dateOfListing")),
+                overall = o.str("noOfTime", "subscription", "timesSubscribed")?.let { Regex("[0-9]+(?:\\.[0-9]+)?").find(it.replace(",", ""))?.value?.toDoubleOrNull() },
                 sme = "SME" in series || o.optBoolean("isSme"), symbol = o.str("symbol"))
         }
     }
     fun currentIpos(): List<Ipo> = parseIpos(api("/api/ipo-current-issue"))
     fun upcomingIpos(): List<Ipo> = parseIpos(api("/api/all-upcoming-issues?category=ipo"))
+    /** Issues that have already closed, including ones that listed recently. */
+    fun pastIpos(): List<Ipo> = parseIpos(api("/api/public-past-issues"))
 }
 
 object GoogleFinance : Source {

@@ -95,12 +95,13 @@ fun Toggle(label: String, on: Boolean, set: (Boolean) -> Unit, content: (@Compos
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
+fun StockSheet(act: MainActivity, id: Long?, from: Ipo? = null, close: () -> Unit) {
     val existing = id?.let { Store.item(it) }
     val r = existing?.pos?.rule
-    var sym by rememberSaveable { mutableStateOf(existing?.symbol ?: "") }
-    var name by rememberSaveable { mutableStateOf(existing?.name ?: "") }
-    var query by rememberSaveable { mutableStateOf("") }
+    val fromIssue = from?.band?.split('–', '-')?.lastOrNull()?.filter { it.isDigit() || it == '.' }?.toDoubleOrNull()
+    var sym by rememberSaveable { mutableStateOf(existing?.symbol ?: from?.symbol?.uppercase() ?: "") }
+    var name by rememberSaveable { mutableStateOf(existing?.name ?: from?.name ?: "") }
+    var query by rememberSaveable { mutableStateOf(from?.name ?: "") }
     var hits by remember { mutableStateOf<List<Yahoo.Hit>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
     var bse by rememberSaveable { mutableStateOf(existing?.exchange == "BSE") }
@@ -117,9 +118,10 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
     var g1 by rememberSaveable { mutableStateOf(n(r?.tiers?.firstOrNull()?.first ?: 14.0)) }
     var g2 by rememberSaveable { mutableStateOf(n(r?.tiers?.firstOrNull()?.second ?: 4.0)) }
     var cOn by rememberSaveable { mutableStateOf(r?.closeOnly ?: false) }
-    var iOn by rememberSaveable { mutableStateOf(existing?.ipoIssue != null) }
-    var issue by rememberSaveable { mutableStateOf(n(existing?.ipoIssue)) }
-    var listed by rememberSaveable { mutableStateOf(existing?.listedOn ?: "") }
+    var iOn by rememberSaveable { mutableStateOf(existing?.ipoIssue != null || from != null) }
+    var issue by rememberSaveable { mutableStateOf(n(existing?.ipoIssue ?: fromIssue)) }
+    var listed by rememberSaveable { mutableStateOf(existing?.listedOn ?: from?.listingDate ?: "") }
+    var more by rememberSaveable { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(query) {
@@ -157,7 +159,10 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
         if (existing == null && !SYMBOL.matches(s)) return "Pick a company from the list"
         val bp = d(buy)?.takeIf { it > 0 } ?: return "Enter the buy price"
         val q = if (qty.isBlank()) null else d(qty)?.takeIf { it > 0 } ?: return "Check the quantity"
-        val sp = d(stop)?.takeIf { it > 0 && it < 100 } ?: return "Stop must be 0.5 to 50%"
+        val sp = d(stop)?.takeIf { it >= 0.5 && it <= 50 } ?: return "Stop must be 0.5 to 50%"
+        if (tOn && (d(t) ?: 0.0) <= 0) return "Profit alert must be above 0%"
+        if (bOn && (d(b) ?: 0.0) <= 0) return "Break-even must be above 0%"
+        if (gOn && ((d(g1) ?: 0.0) <= 0 || (d(g2) ?: 0.0) !in 0.5..50.0)) return "Check the tighten values"
         val rule = try {
             Rule(sp, if (trail) Mode.TRAIL else Mode.FIXED,
                 if (tOn) d(t) ?: return "Check the profit %" else null,
@@ -211,6 +216,8 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
                 Field(stop, { stop = it }, "Stop %", Modifier.weight(1f), enabled = !auto)
                 Box(Modifier.weight(1f)) { Segmented(listOf("Trail", "Fixed"), if (trail) 0 else 1) { trail = it == 0 } }
             }
+            androidx.compose.material3.TextButton(onClick = { more = !more }) { Text(if (more) "Fewer options" else "More options") }
+            if (more) {
             Toggle("Profit alert", tOn, { tOn = it }) { Field(t, { t = it }, "At + %", Modifier.fillMaxWidth(), enabled = !auto) }
             Toggle("Break-even lock", bOn, { bOn = it }) { Field(b, { b = it }, "After + %", Modifier.fillMaxWidth(), enabled = !auto) }
             Toggle("Tighten in profit", gOn, { gOn = it }) {
@@ -225,6 +232,7 @@ fun StockSheet(act: MainActivity, id: Long?, close: () -> Unit) {
                     Field(issue, { issue = it }, "Issue ₹", Modifier.weight(1f))
                     Field(listed, { listed = it }, "Listed (yyyy-mm-dd)", Modifier.weight(1f), number = false)
                 }
+            }
             }
             err?.let { Text(it, color = pal().down, fontSize = 14.sp) }
             Button(onClick = { err = save(); if (err == null) close() }, Modifier.fillMaxWidth().height(52.dp)) {

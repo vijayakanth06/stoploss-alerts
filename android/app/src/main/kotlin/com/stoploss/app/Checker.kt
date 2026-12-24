@@ -29,9 +29,10 @@ object Checker {
         val t = now()
         if (t - lastRun < minGap) return@withLock
         lastRun = t
-        val active = Store.state.value.items.filter { !it.pos.hit }
+        // Prices are fetched for every stock, so a stock whose stop was hit still shows today's price.
+        val active = Store.state.value.items
         val wanted = active.map { it.symbol to it.exchange }.distinct()
-        if (wanted.isEmpty()) return@withLock
+        if (wanted.isEmpty()) { Store.setStatus(Store.state.value.sources, t, Store.state.value.log, null); return@withLock }
         val (quotes, log) = rotator.fetch(wanted)
         val accepted = mutableMapOf<String, Pair<Double, com.stoploss.core.Quote>>()
         for ((sym, q) in quotes) {
@@ -43,12 +44,16 @@ object Checker {
         val marketOpen = Market.isOpen(t)
         for (a in active) {
             val cur = Store.item(a.id) ?: continue
-            if (cur.pos.hit) continue
-            val (price, q) = accepted[cur.symbol] ?: continue
+            val key = cur.symbol + cur.id
             val p = cur.pos.copy()
-            val close = closer.add(cur.symbol + cur.id, q.ts, price)
-            val use = if (p.rule.closeOnly && marketOpen) close else price
-            if (use != null) for (e in update(p, use)) alert(ctx, e.kind, e.title, e.body, t)
+            // Candle-close mode: once a candle has ended, judge its last price even if no newer price came (3:30 PM).
+            if (p.rule.closeOnly && !p.hit) closer.flush(key, t)?.let { c -> for (e in update(p, c)) alert(ctx, e.kind, e.title, e.body, t) }
+            val (price, q) = accepted[cur.symbol] ?: run { if (p != cur.pos) Store.put(cur.copy(pos = p)); null } ?: continue
+            if (!p.hit) {
+                val close = if (p.rule.closeOnly && marketOpen) closer.add(key, q.ts, price) else null
+                val use = if (p.rule.closeOnly && marketOpen) close else price
+                if (use != null) for (e in update(p, use)) alert(ctx, e.kind, e.title, e.body, t)
+            }
             val hist = if (cur.history.lastOrNull()?.first == q.ts) cur.history else (cur.history + Triple(q.ts, price, p.stop)).takeLast(400)
             Store.put(cur.copy(pos = p, live = price, at = q.ts, source = q.source, prevClose = q.prevClose ?: cur.prevClose, history = hist))
         }
