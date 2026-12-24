@@ -64,7 +64,8 @@ class Watcher : Service() {
                 if (!ok) alarm(app, CHECK, now + Schedule.FAST, Intent(app, Wake::class.java)) // try again shortly
             } else {
                 app.stopService(Intent(app, Watcher::class.java))
-                if (d.nextAt != null) alarm(app, CHECK, d.nextAt, Intent(app, Wake::class.java)) else cancel(app, CHECK, Intent(app, Wake::class.java))
+                val next = d.nextAt
+                if (next != null) alarm(app, CHECK, next, Intent(app, Wake::class.java)) else cancel(app, CHECK, Intent(app, Wake::class.java))
             }
             if (st.items.isNotEmpty() || st.ipos.isNotEmpty()) {
                 alarm(app, MORNING, Schedule.nextAt(now, 9, 0, tradingOnly = false), Intent(app, Daily::class.java).putExtra("job", "morning"))
