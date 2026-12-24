@@ -181,7 +181,7 @@ fun StockSheet(act: MainActivity, id: Long?, from: Ipo? = null, close: () -> Uni
             Store.put(cur.copy(auto = auto, ipoIssue = iss, listedOn = listed.trim().ifBlank { null }, pos = p))
         }
         Watcher.start(act)
-        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { Checker.check(act, minGap = 0) } }
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch { runCatching { Checker.check(act, minGap = 0) }; Watcher.plan(act) }
         return null
     }
 

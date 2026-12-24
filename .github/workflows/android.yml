@@ -56,7 +56,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          echo "${{ github.run_number }}" > version.txt
           gh release delete android-latest --yes --cleanup-tag || true
-          gh release create android-latest StopLoss-${{ github.run_number }}.apk \
+          gh release create android-latest StopLoss-${{ github.run_number }}.apk version.txt \
             --title "Stop-loss app (build ${{ github.run_number }})" \
             --notes "Install from inside the app (Check for update), or open this page on your phone and tap the .apk file."

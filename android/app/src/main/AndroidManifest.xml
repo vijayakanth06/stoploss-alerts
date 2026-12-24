@@ -53,6 +53,7 @@
         </provider>
 
         <receiver android:name=".Wake" android:exported="false" />
+        <receiver android:name=".Daily" android:exported="false" />
         <receiver android:name=".Boot" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

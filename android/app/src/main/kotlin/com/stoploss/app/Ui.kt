@@ -48,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.lifecycle.repeatOnLifecycle
 import com.stoploss.core.IpoTimeline
 import com.stoploss.core.holdFromDaily
 import com.stoploss.core.plainError
@@ -117,11 +118,13 @@ fun AppUi(act: MainActivity) {
         val scope = rememberCoroutineScope()
         BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
 
-        // While the app is open, prices refresh every 20 seconds at any hour, so you always see the latest price.
+        // Only while the app is on screen: prices refresh every 30 seconds. Nothing runs from here once you leave the app.
         LaunchedEffect(Unit) {
-            while (true) {
-                withContext(Dispatchers.IO) { runCatching { Checker.check(act) } }
-                delay(20_000)
+            act.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    withContext(Dispatchers.IO) { runCatching { Checker.check(act, minGap = 25) }; Watcher.plan(act) }
+                    delay(30_000)
+                }
             }
         }
         LaunchedEffect(Unit) { withContext(Dispatchers.IO) { Updater.check(act) } }
@@ -143,7 +146,7 @@ fun AppUi(act: MainActivity) {
             if (refreshing) return
             refreshing = true
             scope.launch {
-                withContext(Dispatchers.IO) { runCatching { Checker.check(act, minGap = 0) } }
+                withContext(Dispatchers.IO) { runCatching { Checker.check(act, minGap = 0) }; Watcher.plan(act) }
                 refreshing = false
             }
         }

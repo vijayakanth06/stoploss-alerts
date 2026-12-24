@@ -48,3 +48,36 @@ object Market {
         return epoch + 86400
     }
 }
+
+/**
+ * Smart checking: look every 5 minutes while every stock is well above its stop, and every 20 seconds
+ * once any stock is within 2% of it. Nothing runs outside market hours or with nothing to watch.
+ */
+object Schedule {
+    const val SLOW = 5 * 60L
+    const val FAST = 20L
+    const val NEAR = 2.0
+
+    /** [fast]: keep checking every 20 s. Otherwise wake once at [nextAt] (null: nothing to wake for). */
+    data class Decision(val fast: Boolean, val nextAt: Long?)
+
+    /** [gaps]: for each stock still being watched, how far its price is above its stop in %, or null if no price yet. */
+    fun decide(now: Long, gaps: List<Double?>, holidays: Set<java.time.LocalDate> = Market.HOLIDAYS): Decision {
+        if (gaps.isEmpty()) return Decision(false, null)
+        val window = Market.isOpen(now, holidays) || Market.justClosed(now, holidays)
+        if (!window) return Decision(false, Market.nextOpen(now, holidays))
+        if (gaps.any { it != null && it < NEAR }) return Decision(true, null)
+        return Decision(false, now + SLOW)
+    }
+
+    /** Next time at [hour]:[minute] IST after [now]; [tradingOnly] skips weekends and holidays. */
+    fun nextAt(now: Long, hour: Int, minute: Int, tradingOnly: Boolean, holidays: Set<java.time.LocalDate> = Market.HOLIDAYS): Long {
+        var d = Market.now(now).toLocalDate()
+        repeat(20) {
+            val t = d.atTime(hour, minute).atZone(Market.IST).toEpochSecond()
+            if (t > now && (!tradingOnly || Market.isTradingDay(d, holidays))) return t
+            d = d.plusDays(1)
+        }
+        return now + 86400
+    }
+}

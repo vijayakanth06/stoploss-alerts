@@ -24,8 +24,19 @@ object Updater {
 
     fun versionName(ctx: Context): String = ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
 
-    /** (build number, download address) of the newest APK, or null. */
+    /**
+     * (build number, download address) of the newest APK, or null. Reads a small version.txt from the release first:
+     * a plain download, which GitHub doesn't limit the way it limits its API on shared phone networks.
+     */
     fun latest(): Pair<Int, String>? {
+        runCatching {
+            val n = httpGet("https://github.com/$REPO/releases/download/android-latest/version.txt", emptyMap(), "GitHub").trim().toInt()
+            return n to "https://github.com/$REPO/releases/download/android-latest/StopLoss-$n.apk"
+        }
+        return latestFromApi()
+    }
+
+    private fun latestFromApi(): Pair<Int, String>? {
         val json = JSONObject(httpGet("https://api.github.com/repos/$REPO/releases/latest", mapOf("Accept" to "application/vnd.github+json"), "GitHub"))
         val assets = json.optJSONArray("assets") ?: return null
         return (0 until assets.length()).mapNotNull { i ->
@@ -39,7 +50,7 @@ object Updater {
         val l = latest()
         Store.setUpdate(if (l != null && l.first > current(ctx)) l else null)
         null
-    } catch (e: Exception) { "Couldn't check for updates" }
+    } catch (e: Exception) { "Couldn't reach GitHub. Try again in a minute." }
 
     fun canInstall(ctx: Context) = Build.VERSION.SDK_INT < 26 || ctx.packageManager.canRequestPackageInstalls()
 

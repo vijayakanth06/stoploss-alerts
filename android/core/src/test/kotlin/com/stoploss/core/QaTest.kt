@@ -256,4 +256,23 @@ class QaTest {
         val f = IpoFeed.load(java.time.LocalDate.parse("2026-12-24"), { Triple(nse, nse, nse) }, { askedGroww = true; Result.failure(Exception()) })
         assertEquals("NSE", f.source); assertFalse(askedGroww); assertEquals("2026-12-28", f.open.single().allotmentDate)
     }
+    // ---------- smart checking ----------
+    @Test fun smartCheckingSlowFarFastNear() {
+        val open = ist(11, 0)
+        assertEquals(Schedule.Decision(false, open + 300), Schedule.decide(open, listOf(6.0, 4.0)))
+        assertEquals(Schedule.Decision(true, null), Schedule.decide(open, listOf(6.0, 1.5)))
+        assertEquals(Schedule.Decision(false, open + 300), Schedule.decide(open, listOf(null)))     // no price yet: normal pace
+        assertEquals(Schedule.Decision(false, null), Schedule.decide(open, emptyList()))           // nothing to watch
+    }
+    @Test fun smartCheckingSleepsOutsideMarketHours() {
+        assertEquals(ist(9, 15), Schedule.decide(ist(7, 0), listOf(1.0)).nextAt)                  // before open
+        assertEquals(Schedule.Decision(true, null), Schedule.decide(ist(15, 33), listOf(1.0)))     // last candle look
+        assertEquals(ist(9, 15, 28), Schedule.decide(ist(16, 0), listOf(1.0)).nextAt)              // 25 Dec holiday, weekend
+        assertEquals(ist(9, 15, 28), Schedule.decide(ist(10, 0, 25), listOf(1.0)).nextAt)          // on the holiday itself
+    }
+    @Test fun dailyWakeTimes() {
+        assertEquals(ist(15, 35), Schedule.nextAt(ist(12, 0), 15, 35, tradingOnly = true))
+        assertEquals(ist(15, 35, 28), Schedule.nextAt(ist(16, 0), 15, 35, tradingOnly = true))
+        assertEquals(ist(9, 0, 25), Schedule.nextAt(ist(16, 0), 9, 0, tradingOnly = false))
+    }
 }
