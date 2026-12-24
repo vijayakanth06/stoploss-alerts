@@ -1,0 +1,56 @@
+name: Phone check
+# Installs the latest released APK on an Android emulator with real internet, drives it like a person,
+# and checks the live price and IPO sites with the app's own code. Results go to the "phone-check" release.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/phone-check.yml', '.github/emulator/**']
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Check live sites with the app's own code
+        working-directory: android
+        env:
+          LIVE: "1"
+        run: |
+          ./gradlew --no-daemon :core:test --tests 'com.stoploss.core.LiveCheck' || true
+          mkdir -p ../shots && cp core/build/live.txt ../shots/live.txt || echo "live check did not run" > ../shots/live.txt
+          cat ../shots/live.txt
+      - name: Download the latest APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download android-latest --pattern 'StopLoss-*.apk' --dir apk && ls -la apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the app on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -timezone Asia/Kolkata
+          disable-animations: true
+          script: bash .github/emulator/run.sh
+      - name: Publish screenshots and logs
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la shots || exit 0
+          gh release delete phone-check --yes --cleanup-tag || true
+          gh release create phone-check shots/* --prerelease --title "Phone check" --notes "Emulator screenshots, steps, logcat and live site check from run ${{ github.run_number }}."
