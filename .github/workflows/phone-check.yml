@@ -26,6 +26,7 @@ jobs:
         run: |
           ./gradlew --no-daemon :core:test --tests 'com.stoploss.core.LiveCheck' || true
           mkdir -p ../shots && cp core/build/live.txt ../shots/live.txt || echo "live check did not run" > ../shots/live.txt
+          cp core/build/groww.json ../shots/groww-sample.json || true
           cat ../shots/live.txt
       - name: Download the latest APK
         env:

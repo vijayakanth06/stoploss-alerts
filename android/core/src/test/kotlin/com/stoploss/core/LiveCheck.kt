@@ -40,6 +40,11 @@ class LiveCheck {
             "HTTP $code, ${body.length} chars: " + (if (at >= 0) body.substring(at, minOf(body.length, at + 300)) else body.take(300)).replace("\n", " ")
         }
         probe("Groww IPO list", "https://groww.in/v1/api/stocks_primary_market_data/v2/ipo/all")
+        step("save Groww sample") {
+            val c = java.net.URL("https://groww.in/v1/api/stocks_primary_market_data/v2/ipo/all").openConnection() as java.net.HttpURLConnection
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+            val b = c.inputStream.bufferedReader().readText(); File("build").mkdirs(); File("build/groww.json").writeText(b); "${b.length} chars saved"
+        }
         probe("BSE IPO list", "https://api.bseindia.com/BseIndiaAPI/api/IPOIssues/w")
         probe("Google page", "https://www.google.com/finance/quote/RELIANCE:NSE?hl=en", "data-last-price")
         probe("Google page start", "https://www.google.com/finance/quote/RELIANCE:NSE?hl=en", "YMlKec")
