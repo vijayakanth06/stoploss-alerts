@@ -161,18 +161,22 @@ time.sleep(5)
 shot("10-ipos")
 swipe_up()
 shot("11-ipos-lower")
+opened = False
 for w in ("Till ", "Closes today", "Opens ", "Listed ", "Closed"):
     if find(w) is not None:
-        tap(w)
+        opened = tap(w)
         break
-time.sleep(3)
-shot("12-ipo-detail")
-swipe_up()
-shot("13-ipo-detail-lower")
-swipe_up()
-shot("14-ipo-detail-bottom")
-adb("shell", "input", "keyevent", "4")
-time.sleep(2)
+if opened:
+    time.sleep(3)
+    shot("12-ipo-detail")
+    swipe_up()
+    shot("13-ipo-detail-lower")
+    swipe_up()
+    shot("14-ipo-detail-bottom")
+    adb("shell", "input", "keyevent", "4")
+    time.sleep(2)
+else:
+    note("no IPO row to open")
 
 note("== check for update")
 tap("Stocks", exact=True)

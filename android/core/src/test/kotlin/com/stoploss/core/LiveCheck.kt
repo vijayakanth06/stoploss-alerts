@@ -28,6 +28,23 @@ class LiveCheck {
         step("NSE upcoming IPOs") { Nse.upcomingIpos().let { l -> "${l.size}: " + l.take(5).joinToString { "${it.name} ${it.band} ${it.openDate}" } } }
         step("NSE past IPOs") { Nse.pastIpos().let { l -> "${l.size}: " + l.take(5).joinToString { "${it.name} ${it.symbol} listed ${it.listingDate}" } } }
         step("Google price RELIANCE") { q(GoogleFinance.fetch("RELIANCE", "NSE")) }
+        // Raw looks at other possible sources (status and the first part of the reply), to pick fallbacks.
+        fun probe(name: String, url: String, find: String? = null) = step("probe $name") {
+            val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            c.connectTimeout = 10_000; c.readTimeout = 10_000
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+            c.setRequestProperty("Accept-Language", "en-IN,en;q=0.9")
+            val code = c.responseCode
+            val body = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.readText().orEmpty()
+            val at = find?.let { body.indexOf(it) } ?: -1
+            "HTTP $code, ${body.length} chars: " + (if (at >= 0) body.substring(at, minOf(body.length, at + 300)) else body.take(300)).replace("\n", " ")
+        }
+        probe("Groww IPO list", "https://groww.in/v1/api/stocks_primary_market_data/v2/ipo/all")
+        probe("BSE IPO list", "https://api.bseindia.com/BseIndiaAPI/api/IPOIssues/w")
+        probe("Google page", "https://www.google.com/finance/quote/RELIANCE:NSE?hl=en", "data-last-price")
+        probe("Google page start", "https://www.google.com/finance/quote/RELIANCE:NSE?hl=en", "YMlKec")
+        probe("Yahoo chart raw", "https://query1.finance.yahoo.com/v8/finance/chart/RELIANCE.NS?range=1d&interval=1m")
+        probe("NSE home", "https://www.nseindia.com/")
         println(out)
         File("build").mkdirs(); File("build/live.txt").writeText(out.toString())
     }
