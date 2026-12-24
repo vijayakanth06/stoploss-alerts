@@ -1,0 +1,453 @@
+package com.stoploss.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.stoploss.core.Insight
+import com.stoploss.core.IpoScore
+import com.stoploss.core.Kind
+import com.stoploss.core.Market
+import com.stoploss.core.Mode
+import com.stoploss.core.currentGap
+import com.stoploss.core.fmt
+import com.stoploss.core.inr
+import kotlinx.coroutines.launch
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.abs
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Stock(val id: Long) : Screen
+    data class IpoView(val id: Long) : Screen
+}
+
+sealed interface Sheet {
+    data class EditStock(val id: Long?) : Sheet
+    data class EditIpo(val id: Long?) : Sheet
+}
+
+fun rupees(x: Double?) = if (x == null) "—" else inr(x).substringBefore(".")
+fun pct(x: Double?) = if (x == null) "—" else (if (x >= 0) "+" else "−") + "%.2f".format(abs(x)) + "%"
+private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+fun clock(ts: Long) = Market.now(ts).format(TIME)
+fun today() = Market.now(System.currentTimeMillis() / 1000).toLocalDate().toString()
+
+@Composable
+fun AppUi(act: MainActivity) {
+    StopTheme {
+        val st by Store.state.collectAsState()
+        var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+        var tab by rememberSaveable { mutableIntStateOf(0) }
+        var sheet by remember { mutableStateOf<Sheet?>(null) }
+        val snack = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+        BackHandler(enabled = screen != Screen.Home) { screen = Screen.Home }
+
+        fun removeStock(id: Long) {
+            val sym = Store.item(id)?.symbol ?: return
+            Store.remove(id); screen = Screen.Home
+            scope.launch { if (snack.showSnackbar("Removed $sym", "Undo") == SnackbarResult.ActionPerformed) Store.restore(id) }
+        }
+        fun removeIpo(id: Long) {
+            val ipo = st.ipos.firstOrNull { it.first == id } ?: return
+            Store.removeIpo(id); screen = Screen.Home
+            scope.launch { if (snack.showSnackbar("Removed ${ipo.second.name}", "Undo") == SnackbarResult.ActionPerformed) Store.putIpo(id, ipo.second) }
+        }
+
+        Scaffold(snackbarHost = { SnackbarHost(snack) }, containerColor = MaterialTheme.colorScheme.background) { pad ->
+            Box(Modifier.fillMaxSize().padding(pad)) {
+                when (val s = screen) {
+                    Screen.Home -> Home(st, tab, { tab = it }, act.batteryOk.value, act::askBattery,
+                        onAdd = { sheet = if (tab == 0) Sheet.EditStock(null) else Sheet.EditIpo(null) },
+                        onStock = { screen = Screen.Stock(it) }, onIpo = { screen = Screen.IpoView(it) })
+                    is Screen.Stock -> st.items.firstOrNull { it.id == s.id }?.let { item ->
+                        StockScreen(item, st, back = { screen = Screen.Home }, edit = { sheet = Sheet.EditStock(item.id) },
+                            remove = { removeStock(item.id) })
+                    } ?: run { screen = Screen.Home }
+                    is Screen.IpoView -> st.ipos.firstOrNull { it.first == s.id }?.let { (id, ipo) ->
+                        IpoScreen(ipo, back = { screen = Screen.Home }, edit = { sheet = Sheet.EditIpo(id) }, remove = { removeIpo(id) })
+                    } ?: run { screen = Screen.Home }
+                }
+            }
+        }
+        when (val sh = sheet) {
+            is Sheet.EditStock -> StockSheet(act, sh.id) { sheet = null }
+            is Sheet.EditIpo -> IpoSheet(sh.id) { sheet = null }
+            null -> {}
+        }
+    }
+}
+
+@Composable
+fun TopRow(title: String? = null, back: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
+    Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        if (title != null) Text(title, fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 12.dp))
+        Spacer(Modifier.weight(1f))
+        action?.invoke()
+    }
+}
+
+@Composable
+fun Avatar(text: String, size: Int = 44) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(toneFor(text)), contentAlignment = Alignment.Center) {
+        Text(text.take(1).uppercase(), color = Color(0xFF1F1F1F), fontWeight = FontWeight.Medium, fontSize = (size * 0.4).sp)
+    }
+}
+
+@Composable
+fun Dot(color: Color) = Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+
+enum class Tone { OK, WARN, HIT }
+fun toneOf(i: Item): Tone = when { i.pos.hit -> Tone.HIT; (i.pos.gapPct() ?: 99.0) < 1.5 -> Tone.WARN; else -> Tone.OK }
+
+@Composable
+fun Home(
+    st: State, tab: Int, setTab: (Int) -> Unit, batteryOk: Boolean, askBattery: () -> Unit,
+    onAdd: () -> Unit, onStock: (Long) -> Unit, onIpo: (Long) -> Unit,
+) {
+    val p = pal()
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            TopRow("Stop-loss") { IconButton(onClick = onAdd) { Icon(Icons.Filled.Add, "Add") } }
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(50)).background(p.soft).padding(4.dp)) {
+                listOf("Stocks", "IPOs").forEachIndexed { i, label ->
+                    val on = i == tab
+                    Box(Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(50))
+                        .background(if (on) MaterialTheme.colorScheme.background else Color.Transparent)
+                        .clickable { setTab(i) }, contentAlignment = Alignment.Center) {
+                        Text(label, fontWeight = FontWeight.Medium, color = if (on) MaterialTheme.colorScheme.onBackground else p.mute)
+                    }
+                }
+            }
+            if (!batteryOk && st.items.isNotEmpty()) {
+                Row(Modifier.padding(20.dp, 12.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(p.soft).padding(16.dp, 8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text("Allow alerts in the background", Modifier.weight(1f), fontSize = 15.sp)
+                    TextButton(onClick = askBattery) { Text("Allow") }
+                }
+            }
+        }
+        if (tab == 0) {
+            val hits = st.items.count { it.pos.hit }
+            val near = st.items.count { toneOf(it) == Tone.WARN }
+            item {
+                Column(Modifier.padding(20.dp, 16.dp)) {
+                    Text("${st.items.size} stock${if (st.items.size == 1) "" else "s"}", fontSize = 40.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                        Dot(if (hits > 0) p.down else if (near > 0) p.warn else p.up)
+                        Text(when {
+                            st.items.isEmpty() -> "Tap + to add"
+                            hits > 0 -> "$hits stop hit"
+                            near > 0 -> "$near near stop"
+                            else -> "All safe"
+                        }, color = p.mute, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+            items(st.items, key = { it.id }) { i -> StockRow(i) { onStock(i.id) } }
+            val alerts = st.alerts.filter { it.kind != Kind.STOP_RAISED }.take(3)
+            if (alerts.isNotEmpty()) {
+                item { Text("Alerts", color = p.mute, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 4.dp)) }
+                items(alerts, key = { "a${it.id}" }) { a ->
+                    Row(Modifier.padding(20.dp, 10.dp).fillMaxWidth()) {
+                        Dot(if (a.kind == Kind.STOP_HIT) p.down else if (a.kind == Kind.NEAR_STOP) p.warn else p.accent)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(a.title, fontWeight = FontWeight.Medium)
+                            Text(a.body, color = p.mute, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                        Text(clock(a.ts), color = p.mute, fontSize = 13.sp)
+                    }
+                }
+            }
+            item {
+                val last = st.lastCheck
+                Text(if (last != null) "Checked ${clock(last)}" else "", color = p.mute, fontSize = 13.sp, modifier = Modifier.padding(20.dp, 24.dp))
+            }
+        } else {
+            item {
+                Text("${st.ipos.size} IPO${if (st.ipos.size == 1) "" else "s"}", fontSize = 40.sp, modifier = Modifier.padding(20.dp, 16.dp))
+            }
+            items(st.ipos, key = { "i${it.first}" }) { (id, ipo) ->
+                val ins = IpoScore.preListing(ipo)
+                Row(Modifier.fillMaxWidth().clickable { onIpo(id) }.padding(20.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(ipo.name)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(ipo.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(ipoWhen(ipo), color = p.mute, fontSize = 14.sp)
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(ins.score?.toString() ?: "—", fontWeight = FontWeight.Medium)
+                        Text(RISK[ins.risk], color = riskColor(ins.risk), fontSize = 14.sp)
+                    }
+                }
+            }
+            if (st.ipos.isEmpty()) item { Text("Tap + to add an IPO", color = p.mute, modifier = Modifier.padding(20.dp)) }
+        }
+        item { Spacer(Modifier.height(48.dp)) }
+    }
+}
+
+val RISK = listOf("Low risk", "Medium risk", "High risk")
+@Composable fun riskColor(r: Int) = pal().let { listOf(it.up, it.warn, it.down)[r] }
+
+fun ipoWhen(i: com.stoploss.core.Ipo): String {
+    val t = today()
+    fun d(s: String) = runCatching { java.time.LocalDate.parse(s).format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) }.getOrDefault(s)
+    return when {
+        i.listingDate != null && i.listingDate!! <= t -> "Listed ${d(i.listingDate!!)}"
+        i.closeDate != null && i.closeDate!! < t -> "Closed"
+        i.openDate != null && i.openDate!! > t -> "Opens ${d(i.openDate!!)}"
+        i.closeDate == t -> "Closes today"
+        i.closeDate != null -> "Till ${d(i.closeDate!!)}"
+        else -> i.band ?: ""
+    }
+}
+
+@Composable
+fun StockRow(i: Item, onClick: () -> Unit) {
+    val p = pal()
+    val price = i.live ?: i.pos.lastPrice
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(20.dp, 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(i.symbol)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(i.name, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Stop ${rupees(i.pos.stop)}", color = p.mute, fontSize = 14.sp)
+        }
+        Column(horizontalAlignment = Alignment.End) {
+            Text(price?.let { inr(it) } ?: "—", fontWeight = FontWeight.Medium)
+            when (toneOf(i)) {
+                Tone.HIT -> Text("Stop hit", color = p.down, fontSize = 14.sp)
+                Tone.WARN -> Text("%.1f%% to stop".format(i.pos.gapPct() ?: 0.0), color = p.warn, fontSize = 14.sp)
+                Tone.OK -> { val g = i.pos.gainPct(price); Text(pct(g), color = if ((g ?: 0.0) >= 0) p.up else p.down, fontSize = 14.sp) }
+            }
+        }
+    }
+}
+
+@Composable
+fun Tile(label: String, value: String, color: Color = MaterialTheme.colorScheme.onBackground, modifier: Modifier = Modifier) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(pal().soft).padding(14.dp)) {
+        Text(label, color = pal().mute, fontSize = 13.sp)
+        Text(value, color = color, fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+fun Chart(h: List<Triple<Long, Double, Double>>, color: Color) {
+    val p = pal()
+    if (h.size < 2) { Spacer(Modifier.height(24.dp)); return }
+    Canvas(Modifier.fillMaxWidth().height(180.dp).padding(vertical = 12.dp)) {
+        val all = h.flatMap { listOf(it.second, it.third) }
+        val mn = all.min(); val mx = all.max(); val span = (mx - mn).takeIf { it > 0 } ?: 1.0
+        fun x(i: Int) = i / (h.size - 1f) * size.width
+        fun y(v: Double) = ((1 - (v - mn) / span) * (size.height - 8) + 4).toFloat()
+        val stop = Path(); val price = Path()
+        h.forEachIndexed { i, t ->
+            if (i == 0) { stop.moveTo(x(i), y(t.third)); price.moveTo(x(i), y(t.second)) }
+            else { stop.lineTo(x(i), y(t.third)); price.lineTo(x(i), y(t.second)) }
+        }
+        drawPath(stop, p.accent, style = Stroke(3f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f))))
+        drawPath(price, color, style = Stroke(5f, cap = StrokeCap.Round))
+        drawCircle(color, 9f, Offset(x(h.size - 1), y(h.last().second)))
+    }
+}
+
+@Composable
+fun StockScreen(i: Item, st: State, back: () -> Unit, edit: () -> Unit, remove: () -> Unit) {
+    val p = pal()
+    val price = i.live ?: i.pos.lastPrice
+    val gain = i.pos.gainPct(price)
+    val tone = toneOf(i)
+    val lineColor = if (tone == Tone.HIT || (gain ?: 0.0) < 0) p.down else p.up
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            TopRow(back = back)
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(i.symbol, 52)
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(i.name, fontWeight = FontWeight.Medium, fontSize = 17.sp)
+                        Text("${i.symbol} · ${i.exchange}", color = p.mute, fontSize = 14.sp)
+                    }
+                }
+                Text(price?.let { inr(it) } ?: "—", fontSize = 44.sp, modifier = Modifier.padding(top = 24.dp))
+                Text(pct(gain), color = if ((gain ?: 0.0) >= 0) p.up else p.down, fontSize = 15.sp)
+                Chart(i.history, lineColor)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Tile("Stop", rupees(i.pos.stop), p.accent, Modifier.weight(1f))
+                    Tile("To stop", i.pos.gapPct()?.let { "%.1f%%".format(it) } ?: "—",
+                        when (tone) { Tone.HIT -> p.down; Tone.WARN -> p.warn; else -> MaterialTheme.colorScheme.onBackground }, Modifier.weight(1f))
+                    Tile("High", rupees(i.pos.high), modifier = Modifier.weight(1f))
+                }
+                i.pos.moneyAtStop()?.let { m ->
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Tile("At stop", (if (m >= 0) "+" else "−") + rupees(abs(m)), if (m >= 0) p.up else p.down, Modifier.weight(1f))
+                        Tile("Rule", "${if (i.pos.rule.mode == Mode.TRAIL) "Trail" else "Fixed"} ${fmt(currentGap(i.pos))}%" + if (i.auto) " · Auto" else "", modifier = Modifier.weight(2f))
+                    }
+                } ?: Row(Modifier.padding(top = 8.dp)) {
+                    Tile("Rule", "${if (i.pos.rule.mode == Mode.TRAIL) "Trail" else "Fixed"} ${fmt(currentGap(i.pos))}%" + if (i.auto) " · Auto" else "", modifier = Modifier.fillMaxWidth())
+                }
+                if (i.pos.hit) {
+                    Button(onClick = {
+                        val cur = Store.item(i.id) ?: return@Button
+                        val np = cur.pos.copy(); com.stoploss.core.rearm(np, cur.live ?: np.lastPrice ?: np.buy)
+                        Store.put(cur.copy(pos = np))
+                    }, Modifier.fillMaxWidth().padding(top = 20.dp).height(48.dp)) { Text("Watch again") }
+                }
+                Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = edit, Modifier.weight(1f).height(48.dp)) { Text("Edit") }
+                    OutlinedButton(onClick = remove, Modifier.weight(1f).height(48.dp)) { Text("Remove", color = p.down) }
+                }
+                if (i.ipoIssue != null) {
+                    val days = runCatching { java.time.temporal.ChronoUnit.DAYS.between(java.time.LocalDate.parse(i.listedOn), java.time.LocalDate.parse(today())).toInt() }.getOrDefault(0)
+                    HorizontalDivider(Modifier.padding(top = 28.dp), color = p.line)
+                    InsightBlock(IpoScore.hold(i.history.map { it.second }, i.ipoIssue, i.pos.high, days), "Hold score")
+                }
+                Text(i.at?.let { "${clock(it)} · ${i.source}" } ?: "", color = p.mute, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+fun Ring(score: Int?, color: Color) {
+    val p = pal()
+    Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val s = Stroke(14f, cap = StrokeCap.Round)
+            drawArc(p.soft, 0f, 360f, false, style = s)
+            drawArc(color, -90f, 360f * (score ?: 0) / 100f, false, style = s)
+        }
+        Text(score?.toString() ?: "—", fontSize = 24.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+fun InsightBlock(ins: Insight, label: String) {
+    val p = pal()
+    val col = when { ins.score == null -> p.mute; ins.score!! >= 70 -> p.up; ins.score!! >= 50 -> p.warn; else -> p.down }
+    Column(Modifier.padding(top = 20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Ring(ins.score, col)
+            Column(Modifier.padding(start = 18.dp)) {
+                Text(label, color = p.mute, fontSize = 14.sp)
+                Text(ins.verdict, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+        Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            (0..2).forEach { k ->
+                Box(Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(if (k <= ins.risk) riskColor(ins.risk) else p.soft))
+            }
+        }
+        Text(RISK[ins.risk], color = riskColor(ins.risk), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        ins.parts.forEach { part ->
+            Column(Modifier.padding(top = 12.dp)) {
+                Row { Text(part.name, Modifier.weight(1f), fontSize = 14.sp); Text("${part.points}/${part.max}", color = p.mute, fontSize = 14.sp) }
+                Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)).background(p.soft)) {
+                    Box(Modifier.fillMaxWidth(part.points / part.max.toFloat()).height(6.dp).clip(RoundedCornerShape(3.dp)).background(p.accent))
+                }
+                Text(part.note, color = p.mute, fontSize = 13.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun IpoScreen(ipo: com.stoploss.core.Ipo, back: () -> Unit, edit: () -> Unit, remove: () -> Unit) {
+    val p = pal()
+    val ins = IpoScore.preListing(ipo)
+    val upper = ipo.band?.split('–', '-')?.lastOrNull()?.filter { it.isDigit() || it == '.' }?.toDoubleOrNull()
+    val facts = listOfNotNull(
+        ipo.band?.let { "Price band" to it },
+        if (upper != null && ipo.lot != null) "Min amount" to rupees(upper * ipo.lot!!) else null,
+        ipo.overall?.let { "Subscribed" to "${fmt(it)}×" },
+        ipo.qib?.let { "QIB" to "${fmt(it)}×" },
+        ipo.retail?.let { "Retail" to "${fmt(it)}×" },
+        ipo.gmp?.let { "GMP" to "${fmt(it)}%" },
+        ipo.openDate?.let { "Opens" to it }, ipo.closeDate?.let { "Closes" to it },
+        ipo.allotmentDate?.let { "Allotment" to it }, ipo.listingDate?.let { "Listing" to it },
+    )
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            TopRow(back = back)
+            Column(Modifier.padding(horizontal = 20.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(ipo.name, 52)
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(ipo.name, fontWeight = FontWeight.Medium, fontSize = 17.sp)
+                        Text(ipoWhen(ipo) + if (ipo.sme) " · SME" else "", color = p.mute, fontSize = 14.sp)
+                    }
+                }
+                InsightBlock(ins, "Score")
+                facts.chunked(2).forEach { row ->
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { (k, v) -> Tile(k, v, modifier = Modifier.weight(1f)) }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+                Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = edit, Modifier.weight(1f).height(48.dp)) { Text("Edit") }
+                    OutlinedButton(onClick = remove, Modifier.weight(1f).height(48.dp)) { Text("Remove", color = p.down) }
+                }
+                Text("Not advice", color = p.mute, fontSize = 12.sp, modifier = Modifier.padding(vertical = 20.dp))
+            }
+        }
+    }
+}

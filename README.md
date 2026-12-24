@@ -1,5 +1,15 @@
 # Stop-loss alerts
 
+**Android app:** open the repo's Releases page on your phone, download the latest
+`StopLoss-N.apk` under "Stop-loss app" and install it (allow installs from your browser
+when asked). The phone checks prices itself during market hours and pops up an alert when
+a stop is hit. Open the app once, allow notifications, and tap **Allow** on the
+background card. On Xiaomi, Vivo, Oppo, Realme and OnePlus phones also set the app's
+battery setting to "No restrictions" and allow Autostart. Source in `android/`, built
+by GitHub Actions on every push.
+
+The rest of this README covers the server version, which works without the phone app.
+
 Watches your Indian stocks and listed IPOs and sends a phone alert when the price
 falls to your stop-loss. The stop follows the price up and never moves down.
 Alerts only: it never places or cancels orders.

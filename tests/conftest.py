@@ -8,7 +8,7 @@ from stoploss.notify import Notifier
 from stoploss.service import Service
 from stoploss.sources.base import Quote, Source, SourceError
 
-# Wed 24 Dec 2026, 11:00 IST
+# Thu 24 Dec 2026, 11:00 IST
 T0 = 1798090200.0
 
 

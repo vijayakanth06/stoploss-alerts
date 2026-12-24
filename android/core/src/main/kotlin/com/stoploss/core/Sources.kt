@@ -1,0 +1,90 @@
+package com.stoploss.core
+
+import java.net.CookieManager
+import java.net.CookiePolicy
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36"
+
+fun httpGet(url: String, headers: Map<String, String> = emptyMap(), name: String): String {
+    val c = URL(url).openConnection() as HttpURLConnection
+    try {
+        c.connectTimeout = 10_000; c.readTimeout = 10_000
+        c.setRequestProperty("User-Agent", UA)
+        c.setRequestProperty("Accept-Language", "en-IN,en;q=0.9")
+        headers.forEach { (k, v) -> c.setRequestProperty(k, v) }
+        val code = c.responseCode
+        if (code == 403 || code == 429) throw RateLimited("$name: HTTP $code")
+        if (code !in 200..299) throw SourceError("$name: HTTP $code")
+        return c.inputStream.bufferedReader().readText()
+    } catch (e: SourceError) { throw e } catch (e: Exception) { throw SourceError("$name: ${e.message}") } finally { c.disconnect() }
+}
+
+private fun num(text: String, key: String): Double? =
+    Regex("\"$key\"\\s*:\\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)").find(text)?.groupValues?.get(1)?.toDoubleOrNull()
+
+private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+object Yahoo : Source {
+    override val name = "Yahoo Finance"
+    fun ticker(s: String, ex: String) = s + if (ex == "BSE") ".BO" else ".NS"
+    fun parse(symbol: String, json: String): Quote {
+        val price = num(json, "regularMarketPrice") ?: throw SourceError("Yahoo: no price for $symbol")
+        val ts = num(json, "regularMarketTime") ?: throw SourceError("Yahoo: no time for $symbol")
+        return Quote(symbol, price, ts.toLong(), name)
+    }
+    override fun fetch(symbol: String, exchange: String) =
+        parse(symbol, httpGet("https://query1.finance.yahoo.com/v8/finance/chart/${enc(ticker(symbol, exchange))}?interval=1m&range=1d", name = name))
+
+    fun parseDaily(json: String): List<Candle> {
+        fun arr(k: String) = Regex("\"$k\"\\s*:\\s*\\[([^\\]]*)]").find(json)?.groupValues?.get(1)
+            ?.split(",")?.map { it.trim().toDoubleOrNull() } ?: emptyList()
+        val h = arr("high"); val l = arr("low"); val c = arr("close")
+        return h.indices.mapNotNull { i ->
+            val a = h.getOrNull(i); val b = l.getOrNull(i); val d = c.getOrNull(i)
+            if (a != null && b != null && d != null) Candle(a, b, d) else null
+        }
+    }
+    fun daily(symbol: String, exchange: String): List<Candle> =
+        parseDaily(httpGet("https://query1.finance.yahoo.com/v8/finance/chart/${enc(ticker(symbol, exchange))}?interval=1d&range=3mo", name = name))
+}
+
+/** Official prices, but the site needs cookies and may block; used as a backup, NSE symbols only. */
+object Nse : Source {
+    override val name = "NSE website"
+    private val cookies = CookieManager(null, CookiePolicy.ACCEPT_ALL)
+    private var warm = 0L
+    private val FMT = DateTimeFormatter.ofPattern("dd-MMM-yyyy HH:mm:ss", Locale.ENGLISH)
+    fun parse(symbol: String, json: String): Quote {
+        val price = num(json, "lastPrice") ?: throw SourceError("NSE: no price for $symbol")
+        val stamp = Regex("\"lastUpdateTime\"\\s*:\\s*\"([^\"]+)\"").find(json)?.groupValues?.get(1) ?: throw SourceError("NSE: no time")
+        val ts = LocalDateTime.parse(stamp, FMT).atZone(Market.IST).toEpochSecond()
+        return Quote(symbol, price, ts, name)
+    }
+    override fun fetch(symbol: String, exchange: String): Quote {
+        if (exchange != "NSE") throw SourceError("NSE: BSE symbols not covered")
+        java.net.CookieHandler.setDefault(cookies)
+        val now = System.currentTimeMillis()
+        if (now - warm > 600_000) { httpGet("https://www.nseindia.com/", mapOf("Accept" to "text/html"), name); warm = now }
+        return parse(symbol, httpGet("https://www.nseindia.com/api/quote-equity?symbol=${enc(symbol)}",
+            mapOf("Accept" to "application/json", "Referer" to "https://www.nseindia.com/"), name))
+    }
+}
+
+object GoogleFinance : Source {
+    override val name = "Google Finance"
+    fun parse(symbol: String, html: String): Quote {
+        val price = Regex("data-last-price=\"([0-9.]+)\"").find(html)?.groupValues?.get(1)?.toDoubleOrNull()
+            ?: throw SourceError("Google: no price for $symbol")
+        val ts = Regex("data-last-normal-market-timestamp=\"([0-9]+)\"").find(html)?.groupValues?.get(1)?.toLongOrNull()
+            ?: throw SourceError("Google: no time for $symbol")
+        return Quote(symbol, price, ts, name)
+    }
+    override fun fetch(symbol: String, exchange: String) =
+        parse(symbol, httpGet("https://www.google.com/finance/quote/${enc(symbol)}:${if (exchange == "BSE") "BOM" else "NSE"}?hl=en", name = name))
+}
