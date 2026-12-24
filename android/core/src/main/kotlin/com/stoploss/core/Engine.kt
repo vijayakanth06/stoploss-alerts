@@ -106,24 +106,24 @@ fun update(p: Position, price: Double): List<Event> {
     if (ns > p.stop) {
         p.stop = ns
         if (p.stop >= p.notedStop * (1 + RAISE_NOTE_PCT / 100)) {
-            out += Event(Kind.STOP_RAISED, "${p.symbol} stop moved up", "New stop ${inr(p.stop)}")
+            out += Event(Kind.STOP_RAISED, "${p.symbol}: stop moved up", "New stop ${inr(p.stop)}")
             p.notedStop = p.stop
         }
     }
     val t = p.rule.targetPct
     if (t != null && !p.targetHit && price >= p.buy * (1 + t / 100)) {
         p.targetHit = true
-        out += Event(Kind.TARGET, "${p.symbol} is up ${fmt(t)}%", "Price ${inr(price)}. Stop ${inr(p.stop)}")
+        out += Event(Kind.TARGET, "${p.symbol}: up ${fmt(t)}%", "Now ${inr(price)}. Stop is ${inr(p.stop)}")
     }
     if (price <= p.stop) {
         p.hit = true
-        out += Event(Kind.STOP_HIT, "${p.symbol} hit your stop", "Price ${inr(price)}, stop ${inr(p.stop)}")
+        out += Event(Kind.STOP_HIT, "${p.symbol}: stop hit", "Now ${inr(price)}, below your stop ${inr(p.stop)}")
         return out
     }
     val gap = (price - p.stop) / price * 100
     if (gap < p.rule.nearPct && !p.warned) {
         p.warned = true
-        out += Event(Kind.NEAR_STOP, "${p.symbol} is near your stop", "Price ${inr(price)}, stop ${inr(p.stop)}")
+        out += Event(Kind.NEAR_STOP, "${p.symbol}: near stop", "Now ${inr(price)}, stop ${inr(p.stop)} (${"%.1f".format(gap)}% away)")
     } else if (gap >= 2 * p.rule.nearPct) p.warned = false
     return out
 }

@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.stoploss.core.Kind
+import com.stoploss.core.Market
 
 object Notify {
     const val ALERTS = "alerts"
@@ -31,6 +32,8 @@ object Notify {
             .setSilent(true)
             .setContentIntent(open(ctx))
             .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setShowWhen(false)
+            .setOnlyAlertOnce(true)
             .build()
 
     fun appEnabled(ctx: Context) = NotificationManagerCompat.from(ctx).areNotificationsEnabled()
@@ -56,20 +59,68 @@ object Notify {
         try { NotificationManagerCompat.from(ctx).notify(RESUME_ID, n) } catch (_: SecurityException) {}
     }
 
-    fun alert(ctx: Context, id: Int, kind: Kind, title: String, body: String) {
+    private const val GROUP = "stoploss.alerts"
+    private const val SUMMARY_ID = 2_000_002
+    private val lastShown = mutableMapOf<String, Long>()
+    private val active = linkedMapOf<Int, String>()
+
+    /**
+     * Only essential alerts reach the phone: stop hit, profit target, IPO dates and the day's close.
+     * A near-stop warning shows at most once a day per stock. Moving the stop up stays inside the app.
+     */
+    fun shouldShow(kind: Kind, key: String, t: Long): Boolean = synchronized(lastShown) {
+        when (kind) {
+            Kind.STOP_RAISED -> false
+            Kind.NEAR_STOP -> {
+                val k = "near:$key"; val last = lastShown[k]
+                val day = Market.now(t).toLocalDate()
+                if (last != null && Market.now(last).toLocalDate() == day) false else { lastShown[k] = t; true }
+            }
+            else -> {
+                val k = "${kind.name}:$key"; val last = lastShown[k]
+                if (last != null && t - last < 10 * 60) false else { lastShown[k] = t; true }  // no repeats within 10 minutes
+            }
+        }
+    }
+
+    /** One notification per stock (or IPO): a newer alert replaces the older one, and they group under one summary. */
+    fun alert(ctx: Context, kind: Kind, key: String, title: String, body: String) {
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
+        val id = 1000 + (key.hashCode() and 0xFFFFF)
+        val urgent = kind == Kind.STOP_HIT
         val n = NotificationCompat.Builder(ctx, ALERTS)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(if (kind == Kind.STOP_HIT) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
-            .setCategory(if (kind == Kind.STOP_HIT) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_RECOMMENDATION)
+            .setPriority(if (urgent) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(if (urgent) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STATUS)
+            .setSilent(kind == Kind.SUMMARY)
+            .setOnlyAlertOnce(!urgent)
+            .setGroup(GROUP)
             .setAutoCancel(true)
             .setContentIntent(open(ctx))
+            .apply { if (kind == Kind.SUMMARY) setStyle(NotificationCompat.BigTextStyle().bigText(body)) }
             .build()
-        try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (_: SecurityException) {}
+        val nm = NotificationManagerCompat.from(ctx)
+        try {
+            nm.notify(id, n)
+            synchronized(active) {
+                val live = ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.map { it.id }.toSet()
+                active.keys.retainAll(live)
+                active[id] = title
+                if (active.size > 1) {
+                    val sum = NotificationCompat.Builder(ctx, ALERTS)
+                        .setSmallIcon(R.drawable.ic_stat)
+                        .setContentTitle("${active.size} alerts")
+                        .setStyle(NotificationCompat.InboxStyle().also { st -> active.values.toList().takeLast(5).reversed().forEach { st.addLine(it) } })
+                        .setGroup(GROUP).setGroupSummary(true).setSilent(true).setAutoCancel(true)
+                        .setContentIntent(open(ctx))
+                        .build()
+                    nm.notify(SUMMARY_ID, sum)
+                }
+            }
+        } catch (_: SecurityException) {}
     }
 }

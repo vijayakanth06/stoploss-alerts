@@ -47,12 +47,12 @@ object Checker {
             val key = cur.symbol + cur.id
             val p = cur.pos.copy()
             // Candle-close mode: once a candle has ended, judge its last price even if no newer price came (3:30 PM).
-            if (p.rule.closeOnly && !p.hit) closer.flush(key, t)?.let { c -> for (e in update(p, c)) alert(ctx, e.kind, e.title, e.body, t) }
+            if (p.rule.closeOnly && !p.hit) closer.flush(key, t)?.let { c -> for (e in update(p, c)) alert(ctx, e.kind, e.title, e.body, t, cur.symbol) }
             val (price, q) = accepted[cur.symbol] ?: run { if (p != cur.pos) Store.put(cur.copy(pos = p)); null } ?: continue
             if (!p.hit) {
                 val close = if (p.rule.closeOnly && marketOpen) closer.add(key, q.ts, price) else null
                 val use = if (p.rule.closeOnly && marketOpen) close else price
-                if (use != null) for (e in update(p, use)) alert(ctx, e.kind, e.title, e.body, t)
+                if (use != null) for (e in update(p, use)) alert(ctx, e.kind, e.title, e.body, t, cur.symbol)
             }
             val hist = if (cur.history.lastOrNull()?.first == q.ts) cur.history else (cur.history + Triple(q.ts, price, p.stop)).takeLast(400)
             Store.put(cur.copy(pos = p, live = price, at = q.ts, source = q.source, prevClose = q.prevClose ?: cur.prevClose, history = hist))
@@ -63,8 +63,9 @@ object Checker {
             t, log, problem)
     }
 
-    fun alert(ctx: Context, kind: Kind, title: String, body: String, t: Long) {
-        val id = Store.addAlert(kind, title, body, t)
-        if (kind != Kind.STOP_RAISED) Notify.alert(ctx, id.toInt(), kind, title, body)
+    /** Saves the alert in the app's list, and shows a phone notification only when it matters (see Notify.shouldShow). */
+    fun alert(ctx: Context, kind: Kind, title: String, body: String, t: Long, key: String = title) {
+        Store.addAlert(kind, title, body, t)
+        if (Notify.shouldShow(kind, key, t)) Notify.alert(ctx, kind, key, title, body)
     }
 }

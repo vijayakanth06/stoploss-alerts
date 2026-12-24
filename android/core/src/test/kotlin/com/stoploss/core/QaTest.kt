@@ -222,4 +222,11 @@ class QaTest {
         assertEquals(4, IpoTimeline.ALLOTMENT_PAGES.size)
         assertTrue(IpoTimeline.ALLOTMENT_PAGES.all { it.second.startsWith("https://") })
     }
+    @Test fun alertTextsAreOneClearLine() {
+        val p = Position.new("TCS", 1000.0, Rule(5.0, targetPct = 10.0))
+        val up = update(p, 1100.0).first { it.kind == Kind.TARGET }
+        assertEquals("TCS: up 10%", up.title); assertEquals("Now ₹1,100.00. Stop is ₹1,045.00", up.body)
+        val hit = update(p, 1040.0).first { it.kind == Kind.STOP_HIT }
+        assertEquals("TCS: stop hit", hit.title); assertEquals("Now ₹1,040.00, below your stop ₹1,045.00", hit.body)
+    }
 }

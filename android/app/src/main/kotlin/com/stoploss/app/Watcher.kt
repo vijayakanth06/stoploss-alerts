@@ -82,7 +82,7 @@ class Watcher : Service() {
             if (open && count > 0) {
                 holdWake()
                 runCatching { Checker.check(this@Watcher) }
-                ongoing("Watching $count · ${Market.now(now()).format(TIME)}")
+                ongoing("Watching $count stock${if (count == 1) "" else "s"}")
                 withTimeoutOrNull(TICK_MS) { poke.receive() }
             } else {
                 releaseWake()
@@ -103,7 +103,10 @@ class Watcher : Service() {
         return if (close > t) minOf(nine, close) else nine
     }
 
+    private var shown = ""
     private fun ongoing(text: String) {
+        if (text == shown) return  // only touch the quiet notice when its words change
+        shown = text
         val nm = getSystemService(android.app.NotificationManager::class.java)
         nm.notify(Notify.ONGOING_ID, Notify.ongoing(this, text))
     }
@@ -136,7 +139,7 @@ class Watcher : Service() {
         val trading = Market.isTradingDay(d.toLocalDate())
         if (d.hour >= 9 && Store.kv["morning"] != today) {
             Store.setKv("morning", today)
-            for ((_, i) in Store.state.value.ipos) for ((title, body) in IpoScore.dateAlerts(IpoTimeline.filled(i), today)) alert(Kind.IPO, title, body, t)
+            for ((_, i) in Store.state.value.ipos) IpoScore.dateAlerts(IpoTimeline.filled(i), today).firstOrNull()?.let { (title, body) -> Checker.alert(this, Kind.IPO, title, body, t, i.name) }
             newIpos(t)
             if (trading) refreshAuto()
         }
@@ -146,7 +149,7 @@ class Watcher : Service() {
             if (items.isNotEmpty()) {
                 val body = items.joinToString("\n") { i ->
                     val price = i.live ?: i.pos.lastPrice ?: i.pos.buy
-                    "${i.symbol} ${inr(price)} · stop ${inr(i.pos.stop)} · ${"%+.1f".format(i.pos.gainPct(price) ?: 0.0)}%" + if (i.pos.hit) " · hit" else ""
+                    "${i.symbol}  ${inr(price)}  ${"%+.1f".format(i.pos.gainPct(price) ?: 0.0)}%" + if (i.pos.hit) "  stop hit" else ""
                 }
                 alert(Kind.SUMMARY, "Today's close", body, t)
             }
@@ -158,12 +161,17 @@ class Watcher : Service() {
         val found = runCatching { Nse.currentIpos() + Nse.upcomingIpos() }.getOrNull() ?: return
         val seen = Store.kv["seenIpos"]?.split("\n")?.toSet()
         val fresh = found.distinctBy { it.name }.filter { seen != null && it.name !in seen }
-        for (i in fresh.take(5)) {
-            val f = IpoTimeline.filled(i)
-            alert(Kind.IPO, "New IPO: ${i.name}", listOfNotNull(f.openDate?.let { "Opens $it" }, f.closeDate?.let { "closes $it" }, i.band, if (i.sme) "SME" else null).joinToString(" · "), t)
+        // One notification for all new IPOs found this morning.
+        if (fresh.size == 1) {
+            val i = fresh.first(); val f = IpoTimeline.filled(i)
+            alert(Kind.IPO, "New IPO: ${i.name}", listOfNotNull(f.openDate?.let { "Opens ${short(it)}" }, i.band, if (i.sme) "SME" else null).joinToString(" · "), t)
+        } else if (fresh.size > 1) {
+            alert(Kind.IPO, "${fresh.size} new IPOs", fresh.take(4).joinToString(", ") { it.name } + if (fresh.size > 4) " and more" else "", t)
         }
         Store.setKv("seenIpos", ((seen ?: emptySet()) + found.map { it.name }).toList().takeLast(300).joinToString("\n"))
     }
+
+    private fun short(d: String) = runCatching { java.time.LocalDate.parse(d).format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) }.getOrDefault(d)
 
     private fun refreshAuto() {
         for (i in Store.state.value.items.filter { it.auto }) {
