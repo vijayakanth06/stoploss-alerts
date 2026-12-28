@@ -154,7 +154,7 @@ object Store {
             .put("live", i.live ?: JSONObject.NULL).put("prevClose", i.prevClose ?: JSONObject.NULL).put("at", i.at ?: JSONObject.NULL).put("source", i.source ?: JSONObject.NULL)
             .put("history", JSONArray(i.history.takeLast(400).map { JSONArray(listOf(it.first, it.second, it.third)) }))
             .put("pos", JSONObject().put("buy", p.buy).put("qty", p.qty ?: JSONObject.NULL).put("high", p.high).put("stop", p.stop)
-                .put("hit", p.hit).put("warned", p.warned).put("targetHit", p.targetHit).put("notedStop", p.notedStop)
+                .put("hit", p.hit).put("warned", p.warned).put("targetHit", p.targetHit).put("notedStop", p.notedStop).put("notedHigh", p.notedHigh)
                 .put("lastPrice", p.lastPrice ?: JSONObject.NULL).put("rule", ruleJson(p.rule)))
     }
 
@@ -162,7 +162,8 @@ object Store {
         val pj = j.getJSONObject("pos")
         val sym = j.getString("symbol")
         val pos = Position(sym, pj.getDouble("buy"), ruleFrom(pj.getJSONObject("rule")), pj.optD("qty"), pj.getDouble("high"), pj.getDouble("stop"),
-            pj.optBoolean("hit"), pj.optBoolean("warned"), pj.optBoolean("targetHit"), pj.optDouble("notedStop", 0.0), pj.optD("lastPrice"))
+            pj.optBoolean("hit"), pj.optBoolean("warned"), pj.optBoolean("targetHit"), pj.optDouble("notedStop", 0.0), pj.optD("lastPrice"),
+            notedHigh = pj.optDouble("notedHigh", pj.getDouble("high"))) // stocks saved before this build start from their current peak, so no old highs are told
         val h = j.optJSONArray("history")
         return Item(j.getLong("id"), sym, j.getString("exchange"), j.getString("name"), j.optBoolean("auto"), j.optD("ipoIssue"), j.optS("listedOn"),
             pos, j.optD("live"), if (!j.has("at") || j.isNull("at")) null else j.optLong("at"), j.optS("source"), j.optD("prevClose"),

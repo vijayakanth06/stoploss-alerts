@@ -324,7 +324,7 @@ fun Home(
                 item { Text("Alerts", color = p.mute, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(20.dp, 24.dp, 20.dp, 4.dp)) }
                 items(alerts, key = { "a${it.id}" }) { a ->
                     Row(Modifier.padding(20.dp, 10.dp).fillMaxWidth()) {
-                        Dot(if (a.kind == Kind.STOP_HIT) p.down else if (a.kind == Kind.NEAR_STOP) p.warn else p.accent)
+                        Dot(when (a.kind) { Kind.STOP_HIT -> p.down; Kind.NEAR_STOP -> p.warn; Kind.NEW_HIGH, Kind.TARGET -> p.up; else -> p.accent })
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(a.title, fontWeight = FontWeight.Medium)
                             Text(a.body, color = p.mute, fontSize = 14.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)

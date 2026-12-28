@@ -112,7 +112,7 @@ def alive():
     return ok
 
 
-def add_stock(query, pick, buy=None, name=""):
+def add_stock(query, pick, buy=None, name="", no_target=False):
     tap("Add", exact=True)
     tap("Search company")
     adb("shell", "input", "text", query.replace(" ", "%s"))
@@ -127,6 +127,13 @@ def add_stock(query, pick, buy=None, name=""):
                 adb("shell", "input", "keyevent", "67")
             adb("shell", "input", "text", buy)
     keyboard_down()
+    if no_target and tap("More options"):
+        n = find("Profit alert", exact=True)
+        if n is not None:
+            _, y = center(n)
+            adb("shell", "input", "tap", "980", str(y))   # the switch at the right end of that row
+            note("turned off Profit alert")
+            time.sleep(1)
     shot(f"{name}-filled")
     if not tap("Start watching"):
         swipe_up()
@@ -172,6 +179,21 @@ shot("09-notification-shade")
 adb("shell", "cmd", "statusbar", "collapse")
 time.sleep(2)
 alive()
+
+note("== new high: a stock bought far below today's price, profit alert off")
+add_stock("infosys", "· NSE", buy="100", name="16-add-infy-low-buy", no_target=True)
+time.sleep(25)
+shot("17-home-after-new-high")
+tap("Refresh", exact=True)
+time.sleep(20)
+shot("18-after-refresh-no-repeat")
+count = sum(1 for t in texts() if "new high" in t.lower())
+note(f"new-high lines on the home screen after refresh: {count}")
+adb("shell", "cmd", "statusbar", "expand-notifications")
+time.sleep(3)
+shot("19-notification-new-high")
+adb("shell", "cmd", "statusbar", "collapse")
+time.sleep(2)
 
 note("== IPO tab")
 tap("IPOs", exact=True)

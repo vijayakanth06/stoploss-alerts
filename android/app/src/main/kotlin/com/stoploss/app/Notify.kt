@@ -65,14 +65,14 @@ object Notify {
     private val active = linkedMapOf<Int, String>()
 
     /**
-     * Only essential alerts reach the phone: stop hit, profit target, IPO dates and the day's close.
-     * A near-stop warning shows at most once a day per stock. Moving the stop up stays inside the app.
+     * Only essential alerts reach the phone: stop hit, profit target, new high, IPO dates and the day's close.
+     * A near-stop warning and a new high show at most once a day per stock. Moving the stop up stays inside the app.
      */
     fun shouldShow(kind: Kind, key: String, t: Long): Boolean = synchronized(lastShown) {
         when (kind) {
             Kind.STOP_RAISED -> false
-            Kind.NEAR_STOP -> {
-                val k = "near:$key"; val last = lastShown[k]
+            Kind.NEAR_STOP, Kind.NEW_HIGH -> { // at most once a day per stock
+                val k = "${kind.name}:$key"; val last = lastShown[k]
                 val day = Market.now(t).toLocalDate()
                 if (last != null && Market.now(last).toLocalDate() == day) false else { lastShown[k] = t; true }
             }

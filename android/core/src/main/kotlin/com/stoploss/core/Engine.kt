@@ -28,10 +28,12 @@ data class Rule(
 }
 
 enum class Mode { TRAIL, FIXED }
-enum class Kind { STOP_HIT, NEAR_STOP, TARGET, STOP_RAISED, SUMMARY, IPO }
+enum class Kind { STOP_HIT, NEAR_STOP, TARGET, STOP_RAISED, SUMMARY, IPO, NEW_HIGH }
 data class Event(val kind: Kind, val title: String, val body: String)
 
 const val RAISE_NOTE_PCT = 1.0
+/** A new high is told only when it is this much above the last one told, so a steady climb doesn't alert on every tick. */
+const val NEW_HIGH_STEP_PCT = 5.0
 
 data class Position(
     var symbol: String,
@@ -45,6 +47,7 @@ data class Position(
     var targetHit: Boolean = false,
     var notedStop: Double = 0.0,
     var lastPrice: Double? = null,
+    var notedHigh: Double = 0.0, // last new high we told you about; 0 means none yet (count from the buy price)
 ) {
     fun gainPct(price: Double? = lastPrice): Double? = price?.let { (it - buy) / buy * 100 }
     fun gapPct(): Double? = if (hit) null else lastPrice?.let { (it - stop) / it * 100 }
@@ -101,7 +104,8 @@ fun update(p: Position, price: Double): List<Event> {
     if (p.hit) return emptyList()
     p.lastPrice = price
     val out = mutableListOf<Event>()
-    if (price > p.high) p.high = price
+    val newHigh = price > p.high
+    if (newHigh) p.high = price
     val ns = candidate(p)
     if (ns > p.stop) {
         p.stop = ns
@@ -114,6 +118,13 @@ fun update(p: Position, price: Double): List<Event> {
     if (t != null && !p.targetHit && price >= p.buy * (1 + t / 100)) {
         p.targetHit = true
         out += Event(Kind.TARGET, "${p.symbol}: up ${fmt(t)}%", "Now ${inr(price)}. Stop is ${inr(p.stop)}")
+    }
+    val told = if (p.notedHigh > 0) p.notedHigh else p.buy
+    if (newHigh && price >= told * (1 + NEW_HIGH_STEP_PCT / 100)) {
+        p.notedHigh = price
+        if (out.none { it.kind == Kind.TARGET }) // the profit alert already says it
+            out += Event(Kind.NEW_HIGH, "${p.symbol}: new high ${inr(price)}",
+                "Up ${"%.1f".format((price - p.buy) / p.buy * 100)}% since you bought. Stop now ${inr(p.stop)}")
     }
     if (price <= p.stop) {
         p.hit = true
@@ -153,7 +164,7 @@ fun retune(p: Position, rule: Rule) {
 /** Watch again after a hit, from the current price. */
 fun rearm(p: Position, price: Double) {
     p.hit = false; p.warned = false
-    p.high = price; p.lastPrice = price
+    p.high = price; p.lastPrice = price; p.notedHigh = price
     p.stop = r2(price * (1 - p.rule.stopPct / 100))
     p.notedStop = p.stop
 }
