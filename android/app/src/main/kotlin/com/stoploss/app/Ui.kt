@@ -410,11 +410,13 @@ fun ipoWhen(i: com.stoploss.core.Ipo): String {
     fun d(s: String) = runCatching { java.time.LocalDate.parse(s).format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)) }.getOrDefault(s)
     return when {
         i.listingDate != null && i.listingDate!! <= t -> "Listed ${d(i.listingDate!!)}"
+        i.listingDate != null && i.closeDate != null && i.closeDate!! < t -> "Lists ${d(i.listingDate!!)}"
         i.closeDate != null && i.closeDate!! < t -> "Closed"
         i.openDate != null && i.openDate!! > t -> "Opens ${d(i.openDate!!)}"
         i.closeDate == t -> "Closes today"
         i.closeDate != null -> "Till ${d(i.closeDate!!)}"
-        else -> i.band ?: ""
+        i.listingDate != null -> "Lists ${d(i.listingDate!!)}"
+        else -> "Dates to come"
     }
 }
 

@@ -220,6 +220,9 @@ else:
     note("no IPO row to open")
 
 note("== check for update")
+for _ in range(4):
+    adb("shell", "input", "swipe", "540", "600", "540", "1800", "300")   # back to the top
+    time.sleep(1)
 tap("Stocks", exact=True)
 for _ in range(3):
     swipe_up()

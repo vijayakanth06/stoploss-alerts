@@ -46,4 +46,13 @@ class NewHighTest {
         assertTrue(highs(p, listOf(1150.0)).isEmpty())                // under 5% above 1,100
         assertEquals(1, highs(p, listOf(1160.0)).size)
     }
+
+    @Test fun afterHoursPriceIsShownButNotJudged() {
+        val now = 1_798_120_000L                                     // 28 Dec 2026, 7:16 PM IST
+        val close = Quote("INFY", 1650.0, now - 4 * 3600, "Yahoo Finance")   // the 3:30 PM close
+        assertEquals(null, QuoteFilter { now }.check(close))            // too old to judge a stop on
+        assertTrue(QuoteFilter.showable(close, now))                    // but fine to show as the last price
+        assertTrue(!QuoteFilter.showable(close.copy(ts = now - 5 * 86400), now))
+        assertTrue(!QuoteFilter.showable(close.copy(price = 0.0), now))
+    }
 }

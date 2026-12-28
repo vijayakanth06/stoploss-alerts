@@ -35,11 +35,13 @@ object Checker {
         if (wanted.isEmpty()) { Store.setStatus(Store.state.value.sources, t, Store.state.value.log, null); return@withLock }
         val (quotes, log) = rotator.fetch(wanted)
         val accepted = mutableMapOf<String, Pair<Double, com.stoploss.core.Quote>>()
+        val shown = mutableMapOf<String, com.stoploss.core.Quote>() // after hours: last price to show, not to judge
         for ((sym, q) in quotes) {
             // Only judge jumps against a real earlier price, never against the buy price typed in.
             active.firstOrNull { it.symbol == sym && it.at != null }?.live?.let { filter.seed(sym, it) }
-            val price = filter.check(q) ?: continue
-            accepted[sym] = price to q
+            val price = filter.check(q)
+            if (price != null) accepted[sym] = price to q
+            else if (t - q.ts > QuoteFilter.MAX_AGE && QuoteFilter.showable(q, t)) shown[sym] = q
         }
         val marketOpen = Market.isOpen(t)
         for (a in active) {
@@ -48,7 +50,15 @@ object Checker {
             val p = cur.pos.copy()
             // Candle-close mode: once a candle has ended, judge its last price even if no newer price came (3:30 PM).
             if (p.rule.closeOnly && !p.hit) closer.flush(key, t)?.let { c -> for (e in update(p, c)) alert(ctx, e.kind, e.title, e.body, t, cur.symbol) }
-            val (price, q) = accepted[cur.symbol] ?: run { if (p != cur.pos) Store.put(cur.copy(pos = p)); null } ?: continue
+            val (price, q) = accepted[cur.symbol] ?: run {
+                val s = shown[cur.symbol]
+                val base = if (p != cur.pos) cur.copy(pos = p) else cur
+                val curAt = cur.at
+                if (s != null && (curAt == null || s.ts > curAt))
+                    Store.put(base.copy(live = s.price, at = s.ts, source = s.source, prevClose = s.prevClose ?: cur.prevClose))
+                else if (p != cur.pos) Store.put(base)
+                null
+            } ?: continue
             if (!p.hit) {
                 val close = if (p.rule.closeOnly && marketOpen) closer.add(key, q.ts, price) else null
                 val use = if (p.rule.closeOnly && marketOpen) close else price

@@ -67,7 +67,12 @@ class Rotator(val sources: List<Source>, private val clock: () -> Long = { Syste
  * - The first price for a stock is held if it is more than 25% off yesterday's close.
  */
 class QuoteFilter(private val clock: () -> Long = { System.currentTimeMillis() / 1000 }) {
-    companion object { const val MAX_AGE = 15 * 60; const val JUMP = 5.0; const val CONFIRM = 1.0; const val WILD = 50.0; const val FIRST = 25.0 }
+    companion object {
+        const val MAX_AGE = 15 * 60; const val JUMP = 5.0; const val CONFIRM = 1.0; const val WILD = 50.0; const val FIRST = 25.0
+        const val SHOW_AGE = 4 * 86400L
+        /** A price too old to judge a stop on can still be shown as the last price, such as the close after hours. */
+        fun showable(q: Quote, now: Long) = q.price > 0 && !q.price.isInfinite() && now - q.ts <= SHOW_AGE
+    }
     private class Last(var price: Double, var ts: Long, var pending: Quote? = null, var repeats: Int = 0)
     private val last = mutableMapOf<String, Last>()
 
