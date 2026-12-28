@@ -128,7 +128,7 @@ object Nse : Source {
             Ipo(name = name, band = band, lot = o.str("lotSize", "marketLot", "bidLot")?.filter { it.isDigit() }?.toIntOrNull(),
                 openDate = date(o.str("issueStartDate", "startDate", "openDate")), closeDate = date(o.str("issueEndDate", "endDate", "closeDate")),
                 listingDate = date(o.str("listingDate", "listing_date", "dateOfListing")),
-                overall = o.str("noOfTime", "subscription", "timesSubscribed")?.let { Regex("[0-9]+(?:\\.[0-9]+)?").find(it.replace(",", ""))?.value?.toDoubleOrNull() },
+                overall = o.str("noOfTime", "subscription", "timesSubscribed")?.let { Regex("[0-9]+(?:\\.[0-9]+)?").find(it.replace(",", ""))?.value?.toDoubleOrNull()?.let(::r2) },
                 sme = "SME" in series || o.optBoolean("isSme"), symbol = o.str("symbol"))
         }
     }
@@ -171,7 +171,7 @@ object Groww {
         val lot = o.optInt("lotSize", 0).takeIf { it > 0 }
             ?: o.optJSONArray("categories")?.optJSONObject(0)?.optInt("lotSize", 0)?.takeIf { it > 0 }
         return Ipo(name = name, band = band, lot = lot, openDate = s("biddingStartDate"), closeDate = s("biddingEndDate"),
-            allotmentDate = s("allotmentDate"), listingDate = s("listingDate"), overall = d("totalSubscriptionRate"),
+            allotmentDate = s("allotmentDate"), listingDate = s("listingDate"), overall = d("totalSubscriptionRate")?.let(::r2),
             sme = o.optBoolean("isSme"), symbol = s("symbol"), issuePrice = d("issuePrice"), listingPrice = d("listingPrice"),
             listingGain = d("listingGains"), source = NAME)
     }

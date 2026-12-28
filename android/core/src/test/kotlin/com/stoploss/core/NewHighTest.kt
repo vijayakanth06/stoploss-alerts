@@ -55,4 +55,10 @@ class NewHighTest {
         assertTrue(!QuoteFilter.showable(close.copy(ts = now - 5 * 86400), now))
         assertTrue(!QuoteFilter.showable(close.copy(price = 0.0), now))
     }
+
+    @Test fun subscriptionRoundedToTwoPlaces() {
+        val g = Groww.parse("""{"ipoCompanyListingOrderMap":{"ACTIVE":[{"growwShortName":"A","totalSubscriptionRate":34.4622641509434}]}}""")
+        assertEquals(34.46, g.open.single().overall)
+        assertEquals(3.21, Nse.parseIpos("""[{"companyName":"B","noOfTime":"3.2149x"}]""").single().overall)
+    }
 }

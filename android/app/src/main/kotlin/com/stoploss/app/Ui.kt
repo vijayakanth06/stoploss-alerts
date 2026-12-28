@@ -233,8 +233,14 @@ fun Avatar(text: String, size: Int = 44) {
 @Composable
 fun Dot(color: Color) = Box(Modifier.size(8.dp).clip(CircleShape).background(color))
 
-enum class Tone { OK, WARN, HIT }
-fun toneOf(i: Item): Tone = when { i.pos.hit -> Tone.HIT; (i.pos.gapPct() ?: 99.0) < 1.5 -> Tone.WARN; else -> Tone.OK }
+enum class Tone { OK, WARN, BELOW, HIT }
+/** BELOW: the last price shown (such as the close) is under the stop, but no fresh price has judged it yet. */
+fun toneOf(i: Item): Tone = when {
+    i.pos.hit -> Tone.HIT
+    i.live != null && i.live!! <= i.pos.stop -> Tone.BELOW
+    (i.pos.gapPct() ?: 99.0) < 1.5 -> Tone.WARN
+    else -> Tone.OK
+}
 
 @Composable
 fun Section(title: String) = Text(title, color = pal().mute, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 24.dp, bottom = 4.dp))
@@ -284,14 +290,16 @@ fun Home(
         if (tab == 0) {
             val hits = st.items.count { it.pos.hit }
             val near = st.items.count { toneOf(it) == Tone.WARN }
+            val below = st.items.count { toneOf(it) == Tone.BELOW }
             item {
                 Column(Modifier.padding(20.dp, 16.dp)) {
                     Text("${st.items.size} stock${if (st.items.size == 1) "" else "s"}", fontSize = 40.sp)
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
-                        Dot(if (hits > 0) p.down else if (near > 0) p.warn else p.up)
+                        Dot(if (hits > 0 || below > 0) p.down else if (near > 0) p.warn else p.up)
                         Text(when {
                             st.items.isEmpty() -> "Tap + to add"
                             hits > 0 -> "$hits stop hit"
+                            below > 0 -> "$below below stop"
                             near > 0 -> "$near near stop"
                             else -> "All safe"
                         }, color = p.mute, modifier = Modifier.padding(start = 8.dp))
@@ -434,6 +442,7 @@ fun StockRow(i: Item, onClick: () -> Unit) {
             Text(price?.let { inr(it) } ?: "—", fontWeight = FontWeight.Medium)
             when (toneOf(i)) {
                 Tone.HIT -> Text("Stop hit", color = p.down, fontSize = 14.sp)
+                Tone.BELOW -> Text("Below stop", color = p.down, fontSize = 14.sp)
                 Tone.WARN -> Text("%.1f%% to stop".format(i.pos.gapPct() ?: 0.0), color = p.warn, fontSize = 14.sp)
                 Tone.OK -> { val g = i.pos.gainPct(price); Text(pct(g), color = if ((g ?: 0.0) >= 0) p.up else p.down, fontSize = 14.sp) }
             }
@@ -475,7 +484,7 @@ fun StockScreen(i: Item, st: State, back: () -> Unit, edit: () -> Unit, remove: 
     val price = i.live ?: i.pos.lastPrice
     val gain = i.pos.gainPct(price)
     val tone = toneOf(i)
-    val lineColor = if (tone == Tone.HIT || (gain ?: 0.0) < 0) p.down else p.up
+    val lineColor = if (tone == Tone.HIT || tone == Tone.BELOW || (gain ?: 0.0) < 0) p.down else p.up
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             TopRow(back = back)
@@ -499,7 +508,7 @@ fun StockScreen(i: Item, st: State, back: () -> Unit, edit: () -> Unit, remove: 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Tile("Stop", rupees(i.pos.stop), p.accent, Modifier.weight(1f))
                     Tile("To stop", i.pos.gapPct()?.let { "%.1f%%".format(it) } ?: "—",
-                        when (tone) { Tone.HIT -> p.down; Tone.WARN -> p.warn; else -> MaterialTheme.colorScheme.onBackground }, Modifier.weight(1f))
+                        when (tone) { Tone.HIT, Tone.BELOW -> p.down; Tone.WARN -> p.warn; else -> MaterialTheme.colorScheme.onBackground }, Modifier.weight(1f))
                     Tile("High", rupees(i.pos.high), modifier = Modifier.weight(1f))
                 }
                 i.pos.moneyAtStop()?.let { m ->
